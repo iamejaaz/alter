@@ -2773,6 +2773,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     let lastPhase = "";
     const progress = (detail: string, count = false, note?: string) => {
       lastProgress.current.set(convId!, Date.now());
+      if (!detail) return;
       const step = /^(?:Agent[: ]|Task[: ]|Running background task)/.test(detail) ? "Thinking" : liveLabel(detail, note);
       if (!count && lastPhase === step) return;
       lastPhase = step;

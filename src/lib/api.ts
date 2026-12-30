@@ -1069,6 +1069,15 @@ export interface Rewind {
   prompt: string;
 }
 
+function openSteps(onProgress?: (phase: string, count?: boolean, note?: string) => void) {
+  const open = new Map<string, [string, string?]>();
+  const show = () => {
+    const [label, note] = [...open.values()].pop() ?? ["Thinking"];
+    onProgress?.(label, false, note);
+  };
+  return { open, show };
+}
+
 export async function codexChat(
   prompt: string,
   images: { mediaType: string; data: string }[],
@@ -1086,7 +1095,7 @@ export async function codexChat(
   onPlan?: (items: PlanItem[]) => void,
   onAsk?: (ask: ToolAsk | null, cancelledId?: string) => void,
   onAgents?: (agents: AgentRun[]) => void,
-  onProgress?: (phase: string) => void,
+  onProgress?: (phase: string, count?: boolean, note?: string) => void,
   room?: string,
   onUsage?: (reading: UsageReading) => void,
   onFollowUp?: (id: string) => void,
@@ -1125,6 +1134,7 @@ export async function codexChat(
   const pictures: string[] = [];
   const failureLabels = new Map<string, () => void>();
   const shown = new Set<string>();
+  const { open, show } = openSteps(onProgress);
   const items = new Map<string, Record<string, unknown>>();
   const agents = new Map<string, AgentRun>();
   const smoother = makeSmoother(onDelta);
@@ -1151,11 +1161,16 @@ export async function codexChat(
     return () => marks.forEach((mark) => { if (typeof mark === "function") mark(); });
   };
 
+  const aside = (label: string) => {
+    activity(label);
+    if (open.size) show();
+  };
+
   const collaboration = (item: Record<string, unknown>) => {
     const states = (item.agentsStates ?? {}) as Record<string, { status: string; message?: string }>;
     const ids = new Set([...Object.keys(states), ...(Array.isArray(item.receiverThreadIds) ? item.receiverThreadIds : [])]);
     const spawn = item.tool === "spawnAgent";
-    if (spawn && item.status === "failed") activity("Agent failed to start");
+    if (spawn && item.status === "failed") aside("Agent failed to start");
     for (const id of ids) {
       if (typeof id !== "string" || !id || id === thread) continue;
       const prev = agents.get(id);
@@ -1173,7 +1188,7 @@ export async function codexChat(
       const prompt = typeof item.prompt === "string" ? item.prompt.replace(/\s+/g, " ").trim().slice(0, 120) : "";
       const step = (spawn || item.tool === "followupTask" ? prompt : "") || prev?.step || "Working";
       agents.set(id, { ...prev, id, desc, type: "Codex", status, step, summary: state?.message || (step !== "Working" ? step : undefined) });
-      if (status !== prev?.status) activity(`${desc} ${status === "running" ? "started" : status}`);
+      if (status !== prev?.status) aside(`${desc} ${status === "running" ? "started" : status}`);
     }
     if (agents.size) onAgents?.([...agents.values()]);
   };
@@ -1182,7 +1197,7 @@ export async function codexChat(
     const prev = agents.get(id);
     if (prev?.status === status) return;
     agents.set(id, { step: "Working", ...prev, id, desc, type: "Codex", status });
-    if (status === "running") activity(`${desc} started`);
+    if (status === "running") aside(`${desc} started`);
     onAgents?.([...agents.values()]);
   };
 
@@ -1248,7 +1263,8 @@ export async function codexChat(
         return;
       }
       if (ev.type === "alter_progress") {
-        onProgress?.(ev.phase === "output" ? "Receiving tool output" : "Thinking");
+        if (ev.phase !== "output") open.clear();
+        onProgress?.(ev.phase === "output" ? "" : "Thinking");
         return;
       }
       if (ev.type === "alter_connector_error") {
@@ -1382,6 +1398,7 @@ export async function codexChat(
           return;
         case "item/agentMessage/delta":
           if (typeof p.delta !== "string") return;
+          open.clear();
           say(String(p.itemId ?? ""), p.delta, String(p.itemId ?? "") === current);
           unfinished = true;
           return;
@@ -1427,12 +1444,14 @@ export async function codexChat(
           if (item.type === "webSearch" && ev.method === "item/started") onProgress?.("Searching the web");
           if (item.type === "imageGeneration" && ev.method === "item/started") onProgress?.("Making a picture");
           if (item.type === "imageGeneration" && ev.method === "item/completed" && item.savedPath && !item.failure && !shown.has(id)) pictures.push(String(item.savedPath));
+          if (ev.method === "item/completed" && open.delete(id)) show();
           if (atStart !== (ev.method === "item/started")) return;
           if (id && shown.has(id)) return;
           const label = codexLabel(item, cwd);
           if (!label) return;
           if (id) shown.add(id);
           const markFailed = activity(label, id);
+          if (atStart && id) open.set(id, [label.split("\n").pop()!]);
           if (failed) markFailed();
           else if (id) failureLabels.set(id, markFailed);
           if (item.type === "fileChange") codexChanges(item).forEach((change, i) => onDetail?.(id + "/" + i, item.status === "declined" ? "This was denied, so it did not run." : stepOutput(change.diff)));
@@ -1709,6 +1728,7 @@ export async function claudeCodeChat(
   let limitMessage: string | undefined;
   let rejectedWindow: "5-hour" | "weekly" | undefined;
   const smoother = makeSmoother(onDelta);
+  const { open: calls, show } = openSteps(onProgress);
   const foreground = new Map<string, { parent: string; step: string }>();
   const agents = new Map(open.map(task => [task.id, { ...task }]));
   const agentCalls = new Map<string, string>();
@@ -1879,7 +1899,7 @@ export async function claudeCodeChat(
         if (a.status === "running" && (ev.subtype === "task_started" || ev.subtype === "task_progress" ||
             (ev.subtype === "task_updated" && ev.patch?.is_backgrounded === true))) {
           const foregroundCommand = ev.task_type === "local_bash" && ev.is_backgrounded === false;
-          if (!foregroundCommand) onProgress?.(a.backgroundTask ? "Running background task" : "Agent working");
+          if (!foregroundCommand) onProgress?.(calls.size ? "" : a.backgroundTask ? "Running background task" : "Agent working");
         }
         agents.set(ev.task_id, a);
         onAgents?.([...agents.values()].map((x) => ({ ...x })));
@@ -1888,6 +1908,7 @@ export async function claudeCodeChat(
           onActivity(`${a.backgroundTask ? "Task" : "Agent"} ${a.status === "completed" ? "finished" : a.status}: ${a.desc || a.type || "agent"}`);
           streamed = "";
           smoother.reset();
+          if (calls.size) show();
         }
         return;
       }
@@ -2031,7 +2052,9 @@ export async function claudeCodeChat(
         if (pending.id && edited) changed.set(pending.id, edited);
         const label = toolLabel(pending.name, parsed, cwd);
         if (pending.id && /\bgh\b.*\bpr\b/.test(String(parsed.command))) prCommands.set(pending.id, String(parsed.command));
-        const markFailed = onActivity(label, pending.id, pending.name === "Bash" && typeof parsed.description === "string" ? parsed.description : undefined);
+        const note = pending.name === "Bash" && typeof parsed.description === "string" ? parsed.description : undefined;
+        const markFailed = onActivity(label, pending.id, note);
+        if (pending.id) calls.set(pending.id, [label, note]);
         if (pending.id && typeof markFailed === "function") failureLabels.set(pending.id, markFailed);
         pending = null;
         streamed = "";
@@ -2045,6 +2068,7 @@ export async function claudeCodeChat(
         }
       }
       if (ev.type === "user" && Array.isArray(ev.message?.content)) {
+        if (ev.message.content.filter((item: { type?: string; tool_use_id?: string }) => item?.type === "tool_result" && calls.delete(item.tool_use_id ?? "")).length) show();
         for (const item of ev.message.content) {
           if (item?.type !== "tool_result") continue;
           const markFailed = failureLabels.get(item.tool_use_id);

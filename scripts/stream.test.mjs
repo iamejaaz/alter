@@ -232,7 +232,13 @@ check("codex", "live progress does not split text or inflate steps", [
   { type: "alter_progress", phase: "thinking" },
   { method: "item/started", params: { item: { type: "commandExecution", command: "cd /tmp/project && node bench.cjs" } } },
   codex, { type: "alter_progress", phase: "output" }, turn("completed"),
-], "Hello", { phases: ["Thinking", "Receiving tool output"], steps: ["Bash: node bench.cjs"] });
+], "Hello", { phases: ["Thinking", ""], steps: ["Bash: node bench.cjs"] });
+
+const command = (method, id, command) => ({ method, params: { item: { type: "commandExecution", id, command, exitCode: 0 } } });
+check("codex", "the live status names a command until it ends", [
+  command("item/started", "a", "npm test"), command("item/started", "b", "ls"), { type: "alter_progress", phase: "output" },
+  command("item/completed", "b", "ls"), command("item/completed", "a", "npm test"), codex, turn("completed"),
+], "Hello", { phases: ["", "Bash: npm test", "Thinking"], steps: ["Bash: npm test", "Bash: ls"] });
 
 const event = (type, data = {}) => ({ type: "stream_event", event: { type, ...data } });
 check("claude", "partial tool input updates status without creating extra steps", [
@@ -242,6 +248,15 @@ check("claude", "partial tool input updates status without creating extra steps"
     event("content_block_delta", { delta: { type: "input_json_delta", partial_json } })),
   event("content_block_stop"), claude, result,
 ], "Hello", { phases: ["Thinking", "Preparing command", "Preparing command"], steps: ["Bash: node bench.cjs"] });
+
+const start = (id, command) => [event("content_block_start", { content_block: { type: "tool_use", id, name: "Bash" } }),
+  event("content_block_delta", { delta: { type: "input_json_delta", partial_json: JSON.stringify({ command }) } }), event("content_block_stop")];
+const ended = id => ({ type: "user", message: { content: [{ type: "tool_result", tool_use_id: id, content: "ok" }] } });
+check("claude", "work in the background leaves the running command in the live status", [
+  { type: "system", subtype: "task_started", task_id: "h", task_type: "local_agent", description: "Look around" },
+  ...start("a", "npm test"), { type: "system", subtype: "task_progress", task_id: "h", description: "Reading" },
+  { type: "system", subtype: "task_notification", task_id: "h", status: "completed" }, ended("a"), claude, result,
+], "Hello", { phases: ["Agent working", "Preparing command", "", "Bash: npm test", "Thinking"], steps: ["Bash: npm test", "Agent finished: Look around"] });
 
 test("the live status takes the last finished sentence of a thought", () => {
   assert.equal(activity.thinkingNow("I'm comparing"), "");
