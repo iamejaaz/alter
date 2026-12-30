@@ -3141,7 +3141,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
               callUser(questions.length ? "Has a question for you." : "Has a message for you.");
             },
             commands => setConvInfo(convId!, `Stopped when this turn ended: ${commands.join(", ")}`),
-            () => { if (workDir) setUntrustedFolders(list => list.includes(workDir) ? list : [...list, workDir]); },
+            () => { if (workDir) setUntrustedFolders(list => [...new Set([...list, `codex:${workDir}`])]); },
             !!userMsg.req
           );
           const reply: Message = { ...assistantMessage(restoredText(r.content)), localReply: "codex", pictures: r.pictures.length ? r.pictures : undefined, stopped: r.interrupted || halted() || undefined,
@@ -3214,7 +3214,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
           progress,
           priorConv?.bridge?.room,
           recordUsage, receiveFollowUp, runId, !!opts?.reattach, alterProfile, replayStage, recordFiles, recordServers,
-          () => { if (workDir) setUntrustedFolders(list => list.includes(workDir) ? list : [...list, workDir]); },
+          () => { if (workDir) setUntrustedFolders(list => [...new Set([...list, `claude:${workDir}`])]); },
           !!userMsg.woke, speed,
           alone, writeDetail, !!forked, rewind,
           asGoal ?? (goalHere?.status === "open" ? goalHere.text : undefined), asGoal && ccPrompt !== goalPrompt(asGoal) ? ccPrompt : undefined, recordGoal,
@@ -5030,7 +5030,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
           .filter((cs) => !builtInCommands.has(cs.name.toLowerCase()) && !commands.includes(cs.name.toLowerCase()))
           .map((cs) => ({
             cmd: "/" + cs.name,
-            desc: (cs.project && cwd && untrustedFolders.includes(cwd) ? "Off until you trust this folder" : cs.description || "Skill").slice(0, 90),
+            desc: (cs.project && untrustedFolders.includes(`claude:${cwd}`) ? "Off until you trust this folder" : cs.description || "Skill").slice(0, 90),
             skill: true,
           }))
       : []),
@@ -6078,7 +6078,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
                   onBack={() => setChatModel(active.id, active.modelSwitch!.back, c => ({ ...c, modelSwitch: { ...c.modelSwitch!, closed: true } }))}
                   onKeep={() => updateConversation(active.id, c => ({ ...c, modelSwitch: { ...c.modelSwitch!, closed: true } }))} />
               )}
-              {(claudeCodeActive || isCodexUrl(settings.baseUrl)) && cwd && untrustedFolders.includes(cwd) && (
+              {cwd && untrustedFolders.includes(`${claudeCodeActive ? "claude" : isCodexUrl(settings.baseUrl) ? "codex" : ""}:${cwd}`) && (
                 <p className="flex items-center gap-2 text-[0.8125rem] text-[var(--txt-dim)]">
                   This folder's settings are off.
                   <button type="button" className="underline hover:text-[var(--txt)]" onClick={() => void trustFolder(cwd)}>Trust folder</button>
