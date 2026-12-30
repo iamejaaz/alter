@@ -199,7 +199,7 @@ const STEP_WORDS: Record<string, string> = {
   click: "Clicking", type: "Typing", "press key": "Pressing keys", "set value": "Filling in a field", drag: "Dragging", scroll: "Scrolling", "scroll to": "Scrolling",
   "tab open": "Opening a page", navigate: "Going to a page", "tabs list": "Looking at the tabs", wait: "Waiting for the page", batch: "Doing several steps",
 };
-export const stepWords = (text: string) => text.replace(/^(Failed · )?Your browser: (.+)$/, (whole, failed = "", tool) => STEP_WORDS[tool] ? failed + STEP_WORDS[tool] : whole);
+export const stepWords = (text: string) => text.replace(/^((?:Failed|Denied) · )?Your browser: (.+)$/, (whole, failed = "", tool) => STEP_WORDS[tool] ? failed + STEP_WORDS[tool] : whole);
 
 export const spoken = (m: Message) => (m.role === "user" || m.role === "assistant") && !!m.content && !m.hidden && !m.summary && !m.peer && !m.peerPrompt && !m.handoff;
 export const withoutNotes = (text: string) => text.replace(/<memory>[\s\S]*?(?:<\/memory>|$)/g, "").trimEnd();

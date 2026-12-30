@@ -8,6 +8,8 @@ export interface Step {
 
 export const lostResult = "No result was saved because the app closed. This may have run fully or partly. Check before running it again.";
 
+const notRun = /^(?:(?:The user|User) denied (?:this|the) |No one is here to approve this|This was denied, so it did not run)/;
+
 const outputKept = 120_000;
 
 function dropOldest(messages: Message[]) {
@@ -41,6 +43,7 @@ export function stepsOf(m: Message, live: boolean): Step[] {
   if (m.thought) return m.output ? [{ text: "Thought", output: m.output, thought: true }] : [];
   return m.content.split(/\n(?=▸ )/).filter(Boolean).map((line, i) => {
     const result = m.toolResults?.[i]?.output;
-    return { text: line.replace(/^▸\s*/, ""), output: m.output ?? (live && result === lostResult ? undefined : result) };
-  }).filter(step => !/^(?:Failed · )?(?:Agent|Task)(?:[: ]|$)/.test(step.text));
+    const output = m.output ?? (live && result === lostResult ? undefined : result);
+    return { text: notRun.test(output ?? "") ? line.replace(/^▸\s*(?:Failed · )?/, "Denied · ") : line.replace(/^▸\s*/, ""), output };
+  }).filter(step => !/^(?:(?:Failed|Denied) · )?(?:Agent|Task)(?:[: ]|$)/.test(step.text));
 }

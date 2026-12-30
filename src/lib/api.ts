@@ -1299,7 +1299,7 @@ export async function codexChat(
         if (worker && ev.method === "thread/status/changed" && (p.status as { type?: string } | undefined)?.type === "active") setHelper(worker.id, worker.desc, "running");
         if (!worker || !item || ev.method !== "item/completed") return;
         if (item.type === "agentMessage") addToLog(worker, String(item.text ?? ""), true);
-        else (codexLabel(item, cwd) ?? "").split("\n").forEach(label => addToLog(worker, label && (item.status === "failed" || item.exitCode ? "Failed · " : "") + label));
+        else (codexLabel(item, cwd) ?? "").split("\n").forEach(label => addToLog(worker, label && (item.status === "declined" ? "Denied · " : item.status === "failed" || item.exitCode ? "Failed · " : "") + label));
         onAgents?.([...agents.values()].map(x => ({ ...x })));
         return;
       }
@@ -1411,7 +1411,7 @@ export async function codexChat(
           }
           const failed = ev.method === "item/completed" && (item.status === "failed" || (typeof item.exitCode === "number" && item.exitCode !== 0));
           if (failed && item.status !== "declined") failureLabels.get(id)?.();
-          if (ev.method === "item/completed" && item.type !== "fileChange") onDetail?.(id + "/0", stepOutput(codexOutput(item)));
+          if (ev.method === "item/completed" && item.type !== "fileChange") onDetail?.(id + "/0", item.status === "declined" ? "This was denied, so it did not run." : stepOutput(codexOutput(item)));
           const atStart = item.type === "commandExecution" || item.type === "mcpToolCall";
           if (item.type === "webSearch" && ev.method === "item/started") onProgress?.("Searching the web");
           if (item.type === "imageGeneration" && ev.method === "item/started") onProgress?.("Making a picture");
