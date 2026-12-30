@@ -4051,7 +4051,7 @@ mod local_turn_tests {
 fn folder_runs_code(cwd: &std::path::Path) -> bool {
     let home = std::path::PathBuf::from(std::env::var("HOME").unwrap_or_default());
     cwd.ancestors().filter(|dir| *dir != home).any(|dir| {
-        [".mcp.json", ".claude/settings.json", ".claude/settings.local.json"].iter().any(|file| dir.join(file).exists())
+        [".mcp.json", ".claude/settings.json", ".claude/settings.local.json", ".claude/skills", ".claude/commands"].iter().any(|file| dir.join(file).exists())
     })
 }
 
@@ -4097,7 +4097,7 @@ async fn ask_to_trust<R: tauri::Runtime>(app: tauri::AppHandle<R>, root: &std::p
     use tauri_plugin_dialog::{DialogExt, MessageDialogButtons};
     let dialog = app.dialog()
         .message(format!(
-            "{} has its own Claude Code settings. Its hooks and MCP servers can run commands on this computer.\n\nTrust this folder to use them? Without trust, chats here use only your own settings.",
+            "{} has its own Claude Code settings, skills or commands. They can run commands on this computer.\n\nTrust this folder to use them? Without trust, chats here use only your own settings.",
             root.display()
         ))
         .title("Trust this folder?")
@@ -4166,6 +4166,11 @@ fn project_settings_need_trust_once_per_folder() {
     std::fs::create_dir_all(&tree).unwrap();
     assert!(!folder_runs_code(&repo.join("src")));
     assert!(trust_settled(repo.to_str().unwrap()));
+    for folder in [".claude/skills", ".claude/commands"] {
+        std::fs::create_dir_all(repo.join(folder)).unwrap();
+        assert!(folder_runs_code(&repo.join("src")));
+        std::fs::remove_dir(repo.join(folder)).unwrap();
+    }
     std::fs::write(repo.join(".mcp.json"), "{}").unwrap();
     assert!(folder_runs_code(&repo.join("src")));
     assert!(!trust_settled(repo.to_str().unwrap()));
