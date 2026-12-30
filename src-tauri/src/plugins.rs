@@ -96,7 +96,7 @@ pub(crate) fn copy(src: &Path, dst: &Path) -> std::io::Result<()> {
 
 fn only_a_skill(skill: &Path) -> std::io::Result<()> {
     match std::fs::remove_dir_all(skill.join(".claude-plugin")) {
-        Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e),
+        Err(e) if !matches!(e.kind(), std::io::ErrorKind::NotFound | std::io::ErrorKind::NotADirectory) => Err(e),
         _ => Ok(()),
     }
 }
