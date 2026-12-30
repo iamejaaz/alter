@@ -1986,6 +1986,9 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     const chat = convsRef.current.find(c => c.id === cid);
     if (!chat?.muted) void notify(chat?.title || "Alter", `All checks pass on ${pr.key}.`, cid);
   });
+  const watchedChats = new Set(prMonitor.owners.values());
+  const watchedRef = useRef(watchedChats);
+  watchedRef.current = watchedChats;
 
   // Generate a concise chat title from the first message (like Claude Code does),
   // instead of using the raw first 40 characters.
@@ -2737,6 +2740,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
         retry: !!opts?.resumed || opts?.text === RESUME_TEXT, connection: settings.activeConnectionId, model: settings.model, effort: settings.effort, speed, folder: context.folder, goal: !!goalAsk || undefined,
         routine: byRoutine || undefined,
       },
+      queueHeld: c.queueHeld === "limit" && !c.queue?.length ? undefined : c.queueHeld,
       taskSnapshot: restore ? c.taskSnapshot : open.length ? { runId, tasks: open } : undefined,
       plan: opts?.hidden ? c.plan : undefined,
       httpUsage: cut !== null || opts?.historyOverride ? undefined : c.httpUsage,
@@ -2808,6 +2812,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     };
     setJobs((j) => ({ ...j, [convId!]: { since: j[convId!]?.since ?? startedAt } }));
     let outcome: TurnOutcome = "failed";
+    let limitEnds: number | undefined;
     let checkpointId = restore?.checkpointId;
     const endStream = async () => {
       if (checkpointId && workDir) {
@@ -2827,9 +2832,9 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
         return next;
       });
       updateConversation(convId!, c => {
-        if (c.queue?.length && outcome === "limited") c = { ...c, queueHeld: "limit" };
+        if ((c.queue?.length || watchedRef.current.has(c.id)) && outcome === "limited") c = { ...c, queueHeld: "limit", limitEnds };
         if (c.queue?.length && !c.queue[0].autoFixPr && outcome === "failed") c = { ...c, queueHeld: "stopped" };
-        if (c.queueHeld === "limit" && outcome === "finished") c = { ...c, queueHeld: undefined };
+        if (c.queueHeld === "limit" && outcome === "finished") c = { ...c, queueHeld: undefined, limitEnds: undefined };
         const snapshot = c.taskSnapshot;
         const ended = (t: AgentRun) => t.status === "running" && !(t.backgroundTask && (outcome === "finished" || !isLocalAgentUrl(settings.baseUrl)));
         if (!snapshot?.tasks.some(ended)) return c;
@@ -2983,6 +2988,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
         if (/out of credits/i.test(notice)) return;
         const { weekly, confirmed, known, at } = recoveryTime(reading, notice,
           text => limitNotice.test(text) && /5-hour|session limit/i.test(text) ? limitResetAt(text, now) : null, now);
+        limitEnds = at ?? undefined;
         if (!at || (!confirmed && !providerError) || !mayResume(settingsRef.current.resumeAfterLimit, weekly)) return;
         const retry = opts?.resumed;
         if (retry && (retry.corrected || !known ||
@@ -3775,7 +3781,6 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
 
   sendRef.current = send;
 
-  const watchedChats = new Set(prMonitor.owners.values());
   const stopChat = (cid: string) => {
     if (!cid) return;
     streamCtlsRef.current[cid]?.abort();
@@ -3897,7 +3902,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
   };
   // Auto-send queued messages once their conversation finishes generating.
   useEffect(() => {
-    const unmonitored = conversations.find(c => c.queueHeld === "stopped" && !c.queue?.length && !watchedChats.has(c.id));
+    const unmonitored = conversations.find(c => c.queueHeld && !c.queue?.length && !watchedChats.has(c.id));
     if (unmonitored) {
       updateConversation(unmonitored.id, c => c.queue?.length ? c : { ...c, queueHeld: undefined });
       return;
@@ -3906,7 +3911,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     if (stale) {
       updateConversation(stale.id, c => {
         const queue = c.queue?.filter(q => !q.autoFixPr || prMonitor.owners.get(q.autoFixPr) === c.id);
-        return { ...c, queue: queue?.length ? queue : undefined, queueHeld: queue?.length || (c.queueHeld === "stopped" && watchedChats.has(c.id)) ? c.queueHeld : undefined };
+        return { ...c, queue: queue?.length ? queue : undefined, queueHeld: queue?.length || watchedChats.has(c.id) ? c.queueHeld : undefined };
       });
       return;
     }
@@ -4065,6 +4070,9 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
   fireDueRef.current = () => {
     const now = Date.now();
     if (recovering.length) return;
+    const reset = conversations.find(c => c.queueHeld === "limit" && c.limitEnds && c.limitEnds <= now && c.queue?.every(q => q.autoFixPr) &&
+      !scheduled.some(x => x.convId === c.id && x.resume));
+    if (reset) updateConversation(reset.id, c => ({ ...c, queueHeld: undefined }));
     const picked: Scheduled[] = [];
     const turnedOff = (x: Scheduled) => !!x.resume && !mayResume(settings.resumeAfterLimit, !!x.resume.weekly);
     const stale = scheduled.filter(x => x.resume && !storage.unreadChats().has(x.convId) && (turnedOff(x) || !validResume(x) || now - x.at > 24 * 60 * 60 * 1000));
@@ -6208,9 +6216,9 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
                   </div>}
                 </div>;
               })}
-              {active?.queueHeld === "stopped" && !active.queue?.length && watchedChats.has(active.id) && (
+              {active?.queueHeld && !active.queue?.length && watchedChats.has(active.id) && !scheduled.some(x => x.convId === active.id && x.resume) && (
                 <div role="status" className="flex items-center justify-between gap-2 text-xs text-[var(--txt-dim)]">
-                  PR Auto-fix paused
+                  {active.queueHeld === "limit" ? "PR Auto-fix paused at usage limit" : "PR Auto-fix paused"}
                   <button className="min-h-6 text-[var(--txt)] underline" onClick={() => { updateConversation(active.id, c => ({ ...c, queueHeld: undefined })); focusComposer(); }}>Resume Auto-fix</button>
                 </div>
               )}
@@ -6230,7 +6238,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
                           {!q.autoFixPr && <button type="button" disabled={composerBusy} className="min-h-6 enabled:hover:text-[var(--txt)] disabled:opacity-50"
                             title={composerBusy ? "Finish your current draft before editing this message" : "Edit queued message"}
                             onClick={() => {
-                              updateConversation(activeId, c => ({ ...c, queueHeld: c.queue?.length === 1 && !(c.queueHeld === "stopped" && watchedChats.has(c.id)) ? undefined : c.queueHeld, queue: c.queue?.filter((_, i) => i !== k) }));
+                              updateConversation(activeId, c => ({ ...c, queueHeld: c.queue?.length === 1 && !watchedChats.has(c.id) ? undefined : c.queueHeld, queue: c.queue?.filter((_, i) => i !== k) }));
                               restoreDraft({ input: q.display ?? q.text, attachments: q.attachments ?? [], quote: q.quote ?? null });
                               composerRef.current?.focus();
                             }}>Edit</button>}
@@ -6239,7 +6247,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
                             aria-label="Remove queued message"
                             title="Remove"
                             onClick={() => {
-                              updateConversation(activeId, (c) => ({ ...c, queueHeld: c.queue?.length === 1 && !(c.queueHeld === "stopped" && watchedChats.has(c.id)) ? undefined : c.queueHeld, queue: c.queue?.filter((_, i) => i !== k) }));
+                              updateConversation(activeId, (c) => ({ ...c, queueHeld: c.queue?.length === 1 && !watchedChats.has(c.id) ? undefined : c.queueHeld, queue: c.queue?.filter((_, i) => i !== k) }));
                               freeFiles(q.attachments ?? [], conversations.map(c => c.id === activeId ? { ...c, queue: c.queue?.filter(x => x !== q) } : c));
                               focusComposer();
                             }}

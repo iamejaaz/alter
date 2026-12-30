@@ -86,6 +86,7 @@ export interface Conversation {
   bridge?: { room: string; other: string };
   followUps?: { id: string; runId: string; text: string; quote?: string; createdAt: number; uncertain?: boolean; from?: "panel" | "phone"; req?: string; page?: SentPage }[];
   queueHeld?: "limit" | "stopped";
+  limitEnds?: number;
   queue?: { autoFixPr?: string; goal?: boolean; after?: boolean; at?: number; text: string; quote?: string; expand?: boolean; display?: string; attachments?: Attachment[]; mode?: "ask"; from?: "panel" | "phone"; req?: string; page?: SentPage }[];
   panel?: true;
   plugin?: true;

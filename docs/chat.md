@@ -551,7 +551,7 @@ Click **×** to hide a pull request immediately in this chat. The remaining rows
 
 **Auto-merge when ready** asks once before it is turned on. The question names the pull request and the merge method: squash when the repository allows it, otherwise a merge commit or a rebase. If the pull request can already be merged, the question says so, because GitHub then merges it at once. It is refused while optional checks are running or have failed, since GitHub would not wait for them, and while there are merge conflicts.
 
-Pressing **Stop** pauses Auto-fix in that chat even if the queue is empty. Alter still collects feedback. Select **Resume Auto-fix** or, if work is waiting, **Resume queue**.
+Pressing **Stop** pauses Auto-fix in that chat even if the queue is empty. Alter still collects feedback. Select **Resume Auto-fix** or, if work is waiting, **Resume queue**. When the chat reaches a usage limit, Auto-fix waits too. The task that was cut off continues first, and Auto-fix goes on after it or when the limit resets.
 
 New feedback can trigger another pass on the same commit. While the chat is busy, Alter groups pending work for that PR into one queue entry. You can still send a normal follow-up during research. Hide a PR to stop monitoring it in that chat. Remove a pending fix with **×**.
 
