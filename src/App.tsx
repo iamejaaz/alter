@@ -401,7 +401,7 @@ import { isUnreachable, unreachable } from "./lib/unreachable";
 import { fenced } from "./lib/fenced";
 import type { Reach } from "./lib/panelChat";
 import type { Panel, PanelApp, PanelInbox } from "./lib/panelRequests";
-import { describeToolCall, executeTool, pickFolder, setSharedBrowser, setUserBrowser, toolsFor } from "./lib/tools";
+import { describeToolCall, executeTool, lacksScripts, pickFolder, refusalOf, setSharedBrowser, setUserBrowser, toolsFor } from "./lib/tools";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { save } from "@tauri-apps/plugin-dialog";
@@ -3000,6 +3000,11 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
             let ask = asked;
             lastProgress.current.set(convId!, Date.now());
             if (cancelledId) withdrawn.add(cancelledId);
+            const refused = ask && await refusalOf(convId!, ask.tool, ask.input);
+            if (ask && refused) {
+              if (withdrawn.has(ask.id) || abortsRef.current[convId!] !== controller) return;
+              return void answerAsk(convId!, ask, ask.engine === "codex" ? { behavior: "allow", updatedInput: ask.input } : { behavior: "deny", message: refused });
+            }
             if (ask && panel && (settings.mode !== "chat" || ask.questions)) {
               ask = await withSite(convId!, { ...ask, suggestions: [] }, workDir, true);
               const auto = await panelAnswer(convId!, ask, limited, workDir);
@@ -3329,7 +3334,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
           if (textSize(payload) > limit) await compact(limit, fixed);
           progress("Thinking");
           sent = textSize(payload);
-          result = await streamChat(activeSettings, payload, writePartial, streamController.signal, useTools, convId, alone);
+          result = await streamChat(activeSettings, payload, writePartial, streamController.signal, useTools, convId, alone, useTools && !alone && await lacksScripts(convId));
           attempt = 0;
           reasoning = result.reasoning;
           if (result.httpTokens?.input) perToken = Math.max(1, Math.min(4, (sent + toolsSize) / result.httpTokens.input));

@@ -296,6 +296,9 @@ export async function pickFolder(): Promise<string | null> {
 }
 
 export const BROWSER_ASKS = ["mcp__tabs__run_script", "mcp__tabs__upload_file"];
+export const refusalOf = (chat: string, tool: string, input: Record<string, unknown>) =>
+  BROWSER_ASKS.includes(tool) ? invoke<string | null>("tab_refusal", { chat, tool, input }).catch(() => null) : null;
+export const lacksScripts = (chat: string) => invoke<boolean>("tab_lacks", { chat, tool: "run_script" }).catch(() => false);
 let userBrowser = true;
 export const setUserBrowser = (on: boolean) => void (userBrowser = on);
 let sharedBrowser = true;
@@ -441,8 +444,14 @@ const executableTools = new Set(
 
 const PLAN_TOOLS = ["list_dir", "list_tree", "search_files", "read_file", "web_search", "fetch_url", "which_command", "ask_user", "search_chat"];
 
-export const toolsFor = (mode: string = "auto", alone = false) => ["auto", "edits", "ask"].includes(mode) ? TOOL_DEFINITIONS.filter((tool) => (userBrowser && !alone) || tool.function.name !== "user_browser")
-  : mode === "plan" ? TOOL_DEFINITIONS.filter((tool) => PLAN_TOOLS.includes(tool.function.name)) : [];
+const withoutScripts = (tool: typeof TOOL_DEFINITIONS[number]) => tool.function.name !== "user_browser" ? tool
+  : { ...tool, function: { ...tool.function, description: tool.function.description.replace(" run_script,", "") } } as typeof tool;
+
+export function toolsFor(mode: string = "auto", alone = false, noScripts = false) {
+  if (!["auto", "edits", "ask"].includes(mode)) return mode === "plan" ? TOOL_DEFINITIONS.filter((tool) => PLAN_TOOLS.includes(tool.function.name)) : [];
+  const offered = TOOL_DEFINITIONS.filter((tool) => (userBrowser && !alone) || tool.function.name !== "user_browser");
+  return noScripts ? offered.map(withoutScripts) : offered;
+}
 
 export async function executeTool(
   name: string,
@@ -462,6 +471,8 @@ export async function executeTool(
     const ok = await ask("Bash", { command: String(args.command ?? "") }, args.cwd ? `in ${String(args.cwd)}` : "");
     if (!ok) return "User denied this command.";
   } else if (name === "user_browser") {
+    const refused = mode === "ask" && commandRun && await refusalOf(commandRun.convId, `mcp__tabs__${args.action}`, (args.input ?? {}) as Record<string, unknown>);
+    if (refused) return `Error: ${refused}`;
     const ok = mode !== "ask" || args.action === "help" || await ask(`mcp__tabs__${args.action}`, (args.input ?? {}) as Record<string, unknown>, "");
     if (!ok) return "User denied this action.";
   } else if (mode === "ask" && name !== "write_file" && name !== "edit_file") {

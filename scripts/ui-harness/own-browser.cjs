@@ -59,6 +59,7 @@ const assert = require("node:assert/strict");
           send({ index: window.askBrowser ? 2 : 1, message: JSON.stringify({ type: "result", subtype: "success", result: "Done.", session_id: "s1" }) });
           return null;
         }
+        if (cmd === "tab_refusal") return args.input.tab === 9 ? "This browser does not have it." : null;
         if (cmd === "tab_site") return { site: args.input.tab === 7 ? "https://mail.example.com" : null, target: null };
         if (cmd === "local_runs" && sessionStorage.getItem("cut")) return [{ convId: window.__HARNESS_CHATS__[0].id, runId: "old", provider: "claude", status: "interrupted", canAttach: false, alterProfile: false, startedAt: Date.now() }];
         if (cmd === "agent_reply") { window.answers.push(args); window.answered?.(); return null; }
@@ -139,6 +140,11 @@ const assert = require("node:assert/strict");
       await button("Deny").click();
       await page.waitForFunction(n => window.answers.length === n + 1, n);
     }
+    const refusedAt = await page.evaluate(() => { window.askBrowser = { tool_name: "mcp__tabs__run_script", input: { code: "1", tab: 9 } }; return window.answers.length; });
+    await say("Go on");
+    await page.waitForFunction(n => window.answers.length === n + 1, refusedAt);
+    assert.match(JSON.stringify(await page.evaluate(() => window.answers.at(-1))), /deny.*This browser does not have it/);
+    assert.equal(await page.getByText(/Run this script/).count(), 0);
     await page.evaluate(() => { window.askBrowser = true; });
 
     for (const [cut, own] of [["own", true], ["fix", false]]) {

@@ -585,10 +585,11 @@ export async function streamChat(
   signal: AbortSignal,
   useTools = true,
   cancelId = "default",
-  alone = false
+  alone = false,
+  noScripts = false
 ): Promise<ChatResult> {
   const url = settings.baseUrl.replace(/\/+$/, "") + "/chat/completions";
-  let tools = useTools ? toolsFor(settings.mode, alone) : [];
+  let tools = useTools ? toolsFor(settings.mode, alone, noScripts) : [];
   const deepSeek = returnsReasoning(settings.baseUrl);
   let unthinking = false;
   const reasoned = () => deepSeek && !unthinking ? thought : undefined;

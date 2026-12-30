@@ -6391,6 +6391,8 @@ pub fn run() {
             tab_control::user_browser,
             tab_control::tab_site,
             tab_control::tab_yes,
+            tab_control::tab_refusal,
+            tab_control::tab_lacks,
             panel_chat::panel_known,
             panel_chat::panel_take,
             panel_chat::panel_done,

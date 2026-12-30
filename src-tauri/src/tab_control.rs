@@ -39,9 +39,11 @@ struct Poll {
     at: Instant,
     name: String,
     copy: String,
+    tools: Option<Vec<String>>,
 }
 
 struct Site {
+    refused: Option<String>,
     site: Option<String>,
     target: Option<String>,
     yes: bool,
@@ -212,6 +214,50 @@ fn choose_browser(s: &mut State, chat: &str, said: &str) -> Result<(), String> {
     Ok(())
 }
 
+fn reaches(s: &State, chat: &str, browser: &str, panel: bool) -> bool {
+    let (pinned, named) = s.chats.get(chat).map(|chat| (chat.browser.as_str(), chat.named)).unwrap_or_default();
+    let here = s.polls.get(browser).map(|p| p.name.as_str()).unwrap_or_default();
+    pinned.is_empty() || pinned == browser || !panel && s.polls.get(pinned).map_or(!named, |p| p.at.elapsed() > LEFT && (!named || (!here.is_empty() && p.name == here)))
+}
+
+fn lacking(s: &State, chat: &str, tool: &str) -> (Vec<String>, bool) {
+    let panel = panel_chat::is_panel(chat);
+    let near: Vec<&Poll> = s.polls.iter().filter(|(id, p)| p.at.elapsed() < MAY_BE_ASLEEP && reaches(s, chat, id, panel)).map(|(_, p)| p).collect();
+    let without: Vec<String> = near.iter().filter(|p| p.tools.as_ref().is_some_and(|tools| !tools.iter().any(|one| one == tool))).map(|p| p.name.clone()).collect();
+    let all = !without.is_empty() && without.len() == near.len();
+    (without, all)
+}
+
+fn refusal(s: &State, chat: &str, tool: &str) -> Option<String> {
+    let (without, all) = lacking(s, chat, tool);
+    let name = without.first()?;
+    Some(if all {
+        format!("The copy of the Alter extension in {} does not have {tool}, so nothing was done. Use the other browser tools instead.", if name.is_empty() { "the user's browser" } else { name })
+    } else {
+        format!("Not every connected browser has {tool}, so nothing was done. Call tabs_list first to see which browser this chat uses, then try again.")
+    })
+}
+
+#[tauri::command]
+pub fn tab_lacks(chat: String, tool: String) -> bool {
+    lacking(&state(), &chat, &tool).1
+}
+
+#[tauri::command(async)]
+pub fn tab_refusal(chat: String, tool: String, input: Value) -> Option<String> {
+    let tool = tool.strip_prefix("mcp__tabs__").unwrap_or(&tool);
+    let key = site_key(&chat, tool, &input, panel_chat::is_panel(&chat));
+    let mut s = state();
+    s.sites.remove(&key);
+    let until = (hub().since + MAY_BE_ASLEEP).min(Instant::now() + SHORT.asleep);
+    while enabled() && s.polls.is_empty() && Instant::now() < until {
+        s = wait(s, until);
+    }
+    let refused = refusal(&s, &chat, tool)?;
+    s.sites.insert(key, Site { refused: Some(refused.clone()), site: None, target: None, yes: false });
+    Some(refused)
+}
+
 pub fn next_command(body: &str) -> serde_json::Value {
     let sent: serde_json::Value = serde_json::from_str(body).unwrap_or_default();
     let browser = sent["browser"].as_str().map(str::to_string);
@@ -222,13 +268,12 @@ pub fn next_command(body: &str) -> serde_json::Value {
     let soon = if asks.is_some() { start } else { start + Duration::from_secs(2) };
     let short = |key: &str| sent[key].as_str().unwrap_or_default().chars().take(40).collect::<String>();
     let mut s = state();
-    s.polls.insert(name.clone(), Poll { at: Instant::now(), name: short("name"), copy: short("copy") });
+    let tools = sent["tools"].as_array().map(|tools| tools.iter().filter_map(|tool| tool.as_str()).map(str::to_string).collect());
+    s.polls.insert(name.clone(), Poll { at: Instant::now(), name: short("name"), copy: short("copy"), tools });
+    hub().changed.notify_all();
     loop {
         let mine = s.queue.iter().position(|id| {
-            let (pinned, named) = s.jobs.get(id).and_then(|job| s.chats.get(&job.chat)).map(|chat| (chat.browser.as_str(), chat.named)).unwrap_or_default();
-            let here = s.polls.get(&name).map(|p| p.name.as_str()).unwrap_or_default();
-            let panel = s.jobs.get(id).is_some_and(|job| job.command["panel"] == true);
-            pinned.is_empty() || pinned == name || !panel && s.polls.get(pinned).map_or(!named, |p| p.at.elapsed() > LEFT && (!named || (!here.is_empty() && p.name == here)))
+            s.jobs.get(id).map_or(true, |job| reaches(&s, &job.chat, &name, job.command["panel"] == true))
         });
         if let Some(id) = mine.and_then(|at| s.queue.remove(at)) {
             if let Some(job) = s.jobs.get_mut(&id) {
@@ -295,6 +340,10 @@ fn call(chat: &str, tool: &str, mut args: serde_json::Value, files: Option<serde
     let panel = panel_chat::is_panel(chat);
     let full_access = s.chats.get(chat).is_some_and(|c| c.full_access);
     let key = site_key(chat, tool, &args, panel);
+    if let Some(refused) = s.sites.get(&key).and_then(|entry| entry.refused.clone()) {
+        s.sites.remove(&key);
+        return Err(refused);
+    }
     if !may_run(&s, chat, tool, &args) {
         return Err(NOT_ALLOWED.into());
     }
@@ -307,6 +356,9 @@ fn call(chat: &str, tool: &str, mut args: serde_json::Value, files: Option<serde
     }
     if let Some(said) = args["browser"].as_str().map(str::trim).filter(|said| !said.is_empty()) {
         choose_browser(&mut s, chat, said)?;
+    }
+    if let Some(refused) = refusal(&s, chat, tool) {
+        return Err(refused);
     }
     let (site, target) = if panel {
         match s.sites.get(&key).is_some_and(|entry| entry.yes).then(|| s.sites.remove(&key)).flatten() {
@@ -423,7 +475,7 @@ pub fn tab_site(chat: String, tool: String, input: serde_json::Value) -> SiteAns
         if s.sites.len() >= 100 {
             s.sites.clear();
         }
-        s.sites.insert(key, Site { site: site.clone(), target: target.clone(), yes: false });
+        s.sites.insert(key, Site { refused: None, site: site.clone(), target: target.clone(), yes: false });
     }
     SiteAnswer { site, target, names }
 }
@@ -630,7 +682,8 @@ fn tools(chat: &str) -> serde_json::Value {
             "annotations": { "readOnlyHint": reads, "destructiveHint": (if panel { !FREE.contains(&name) } else { NEEDS_YES.contains(&name) }), "openWorldHint": true },
         })
     };
-    serde_json::json!([
+    let scripts = !lacking(&state(), chat, "run_script").1;
+    let mut list = serde_json::json!([
         tool("tabs_list", &format!("List the tabs in the user's own browser that Alter may use: tabs in the Alter tab group, which the user shared or this chat opened, and say which browser it is. These tabs carry the user's real sign-ins. Call this first.{only}"), serde_json::json!({ "browser": browser }), &[]),
         tool("tab_open", &format!("Open a URL in a new tab in the user's own browser (inside the Alter tab group) and return the page snapshot.{only}"), serde_json::json!({ "url": prop("string", "Web address"), "browser": browser }), &["url"]),
         tool("tab_close", "Close a tab that this chat opened.", serde_json::json!({ "tab": prop("number", "Tab id from tabs_list"), "force": prop("boolean", "Close it even when the page holds typed text that is not saved") }), &["tab"]),
@@ -653,8 +706,12 @@ fn tools(chat: &str) -> serde_json::Value {
         tool("network_requests", "List the requests the page made, with status, type and time. Pass request_id for the headers and body of one. Keys and cookies are hidden.", serde_json::json!({ "pattern": pattern, "only_errors": errors, "limit": limit, "request_id": prop("string", "Id from the list"), "max_chars": prop("number", "At most this much of the body, 10000 by default"), "tab": tab }), &[]),
         tool("resize", "Show the page at another size, such as 390 x 844 for a phone. Call it without a size to go back to normal when you are done.", serde_json::json!({ "width": prop("number", "Pixels"), "height": prop("number", "Pixels"), "tab": tab }), &[]),
         tool("wait", "Wait up to 10 seconds for the page to update, then return the snapshot.", serde_json::json!({ "seconds": prop("number", "Seconds, at most 10"), "tab": tab }), &[]),
-        tool("batch", "Run several of these tools in one call, in order, and get one snapshot at the end. It stops at the first error. run_script and upload_file cannot be used in it.", serde_json::json!({ "actions": { "type": "array", "maxItems": 20, "items": { "type": "object", "properties": { "tool": prop("string", "Tool name"), "args": { "type": "object" } }, "required": ["tool"] } }, "tab": tab }), &["actions"]),
-    ])
+        tool("batch", &format!("Run several of these tools in one call, in order, and get one snapshot at the end. It stops at the first error. {} cannot be used in it.", if scripts { "run_script and upload_file" } else { "upload_file" }), serde_json::json!({ "actions": { "type": "array", "maxItems": 20, "items": { "type": "object", "properties": { "tool": prop("string", "Tool name"), "args": { "type": "object" } }, "required": ["tool"] } }, "tab": tab }), &["actions"]),
+    ]);
+    if let Some(list) = list.as_array_mut().filter(|_| !scripts) {
+        list.retain(|tool| tool["name"] != "run_script");
+    }
+    list
 }
 
 fn tool_result(out: Result<serde_json::Value, String>) -> serde_json::Value {
@@ -750,7 +807,7 @@ mod tests {
     fn two_copies_in_one_browser_are_told_apart_from_two_profiles() {
         let _one = alone();
         for (id, name, copy) in [("1", "Brave", "a"), ("2", "Brave", "b"), ("3", "Chrome", "a"), ("4", "Chrome", "a"), ("5", "Edge", "a"), ("6", "Edge", "")] {
-            state().polls.insert(id.into(), Poll { at: Instant::now(), name: name.into(), copy: copy.into() });
+            state().polls.insert(id.into(), Poll { at: Instant::now(), name: name.into(), copy: copy.into(), tools: None });
         }
         assert_eq!(connected(), ["Brave", "Chrome", "Edge"]);
         assert_eq!(twice(), ["Brave"]);
@@ -864,7 +921,7 @@ mod tests {
         let poll = |browser: &str, name: &str| next_command(&serde_json::json!({ "browser": browser, "name": name }).to_string());
         let named = |said: &'static str| std::thread::spawn(move || call("a", "tabs_list", serde_json::json!({ "browser": said }), None, LIMITS));
         for (id, name) in [("one", "Chrome"), ("two", "Brave")] {
-            state().polls.insert(id.into(), Poll { at: Instant::now(), name: name.into(), copy: String::new() });
+            state().polls.insert(id.into(), Poll { at: Instant::now(), name: name.into(), copy: String::new(), tools: None });
         }
         assert_eq!(connected(), ["Brave", "Chrome"]);
         let out = named("brave browser");
@@ -896,6 +953,37 @@ mod tests {
         let _ = other.join();
         let missing = named("Edge").join().unwrap().unwrap_err();
         assert!(missing.starts_with("The Alter extension is not connected in Edge") && missing.contains("Brave and Chrome"), "{missing}");
+    }
+
+    #[test]
+    fn a_browser_without_a_tool_is_not_asked_for_it() {
+        let _one = alone();
+        panel("panel-6");
+        let connect = |id: &str, name: &str, tools: Option<&[&str]>| {
+            let tools = tools.map(|tools| tools.iter().map(|tool| tool.to_string()).collect());
+            state().polls.insert(id.into(), Poll { at: Instant::now(), name: name.into(), copy: String::new(), tools });
+        };
+        let offered = |chat: &str| tools(chat).to_string().contains("run_script");
+        let input = serde_json::json!({ "code": "1", "tab": 7 });
+        let refusal = |chat: &str| tab_refusal(chat.into(), "mcp__tabs__run_script".into(), input.clone());
+        connect("one", "Brave", None);
+        assert!(offered("a") && refusal("a").is_none());
+        state().polls.clear();
+        connect("one", "Chrome", Some(&["tab_site", "click"]));
+        assert!(!offered("a") && !offered("panel-6"));
+        assert!(refusal("a").unwrap().starts_with("The copy of the Alter extension in Chrome does not have run_script"));
+        assert!(tab_refusal("a".into(), "click".into(), input.clone()).is_none());
+        connect("two", "Brave", Some(&["tab_site", "click", "run_script"]));
+        let mixed = refusal("a");
+        assert_eq!(call("a", "run_script", input.clone(), None, QUICK).err(), mixed);
+        assert!(state().sites.is_empty());
+        assert!(offered("a") && refusal("a").unwrap().contains("Call tabs_list first"));
+        for (chat, browser, has) in [("b", "one", false), ("panel-6", "one", false), ("b", "two", true), ("panel-6", "two", true)] {
+            tie(chat, browser);
+            assert_eq!((offered(chat), refusal(chat).is_none()), (has, has), "{chat} {browser}");
+        }
+        assert_eq!((tab_lacks("a".into(), "run_script".into()), tab_lacks("panel-6".into(), "run_script".into())), (false, false));
+        assert!(state().queue.is_empty());
     }
 
     #[test]
@@ -1048,7 +1136,7 @@ mod tests {
         let _one = alone();
         panel("panel-3");
         for (id, name) in [("one", "Chrome"), ("brave", "Brave")] {
-            state().polls.insert(id.into(), Poll { at: Instant::now(), name: name.into(), copy: String::new() });
+            state().polls.insert(id.into(), Poll { at: Instant::now(), name: name.into(), copy: String::new(), tools: None });
         }
         tie("panel-3", "brave");
         let args = serde_json::json!({ "tab": 1, "panel": false, "target": "https://example.org", "browser": "Chrome" });
