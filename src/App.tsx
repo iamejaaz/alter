@@ -414,7 +414,6 @@ import { listen } from "@tauri-apps/api/event";
 import { save } from "@tauri-apps/plugin-dialog";
 import { earlierValues, moveEarlierValues, type ApplySettings, type Plugin } from "./lib/pluginPages";
 import { homeDir } from "@tauri-apps/api/path";
-import { extractPdfText } from "./lib/pdf";
 import { confirmDialog } from "./lib/confirm";
 import {
   Attachment,
@@ -4414,7 +4413,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
               return { text: new TextDecoder("windows-1252").decode(bytes), excerpt: "Not UTF-8, read as Windows-1252" };
             }
           };
-          const { text, excerpt } = pdf ? await extractPdfText(f) : decode(await part.arrayBuffer());
+          const { text, excerpt } = pdf ? await (await import("./lib/pdf")).extractPdfText(f) : decode(await part.arrayBuffer());
           if (pdf && !text.trim()) {
             await copy(f);
             continue;
