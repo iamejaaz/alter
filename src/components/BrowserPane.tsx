@@ -95,6 +95,7 @@ export default function BrowserPane({ onClose, onAttach, first, agentUsed }: { o
   const [starting, setStarting] = useState(false);
   const afterInput = useRef<(() => void) | null>(null);
   const actions = useRef(Promise.resolve());
+  const round = useRef(0);
   const restream = useRef<(() => void) | null>(null);
   const selected = useRef<string | null>(null);
   const newTab = useRef<string | null>(null);
@@ -288,6 +289,7 @@ export default function BrowserPane({ onClose, onAttach, first, agentUsed }: { o
 
   const selectTab = (id: string) => {
     selected.current = id;
+    actions.current = Promise.resolve();
     wheel.current = null;
     setActError(null);
     afterInput.current?.();
@@ -321,8 +323,19 @@ export default function BrowserPane({ onClose, onAttach, first, agentUsed }: { o
     if (list && typeof list === "object" && "options" in list) setChoices(list as Choices);
   };
 
+  const settle = async () => {
+    let done = false;
+    const waited = actions.current.then(() => mouseIdle.current).then(() => { done = true; });
+    await Promise.race([waited, new Promise(resolve => window.setTimeout(resolve, 3000))]);
+    if (done) return;
+    round.current++;
+    actions.current = Promise.resolve();
+  };
+
   const act = (cmd: string, args: Record<string, unknown> = {}) => {
+    const from = round.current;
     const pending = actions.current.then(() => mouseIdle.current).then(async () => {
+      if (from !== round.current) return;
       try {
         showChoices(await invoke(cmd, cmd.startsWith("pane_") ? { target: shot?.target, ...args } : args));
         setActError(null);
@@ -336,13 +349,14 @@ export default function BrowserPane({ onClose, onAttach, first, agentUsed }: { o
     });
   };
 
+  const reload = () => settle().then(() => act("pane_navigate", { action: "reload" }));
+
   const openAddress = async (url: string, target = shot?.target) => {
     if (!target) return;
     const next = { target, url };
     showLoading(next);
     setActError(null);
-    await actions.current;
-    await mouseIdle.current;
+    await settle();
     if (loadingNow.current !== next) return;
     const error = await invoke("pane_navigate", { target: next.target, action: "open", url }).then(() => "", e => String(e));
     if (loadingNow.current !== next) return;
@@ -478,7 +492,7 @@ export default function BrowserPane({ onClose, onAttach, first, agentUsed }: { o
     e.preventDefault();
     if (state !== "live") return;
     if (key === "l") addressRef.current?.focus();
-    else if (key === "r") loadingHere || void act("pane_navigate", { action: "reload" });
+    else if (key === "r") loadingHere || void reload();
     else if (key === "t") void createTab();
     else if (key === "f") setFinding(asked => asked + 1);
     else if (shot && shot.tabs.length > 1) void closeTab(shot.target);
@@ -582,7 +596,7 @@ export default function BrowserPane({ onClose, onAttach, first, agentUsed }: { o
         <button className={nav} disabled={state !== "live" || !!loadingHere || !!question} onClick={() => void act("pane_navigate", { action: "forward" })} title="Forward" aria-label="Forward">
           <IconArrow />
         </button>
-        <button className={nav} disabled={state !== "live"} onClick={() => loadingHere ? stopLoading() : void act("pane_navigate", { action: "reload" })} title={loadingHere ? "Stop loading" : "Reload"} aria-label={loadingHere ? "Stop loading" : "Reload"}>
+        <button className={nav} disabled={state !== "live"} onClick={() => loadingHere ? stopLoading() : void reload()} title={loadingHere ? "Stop loading" : "Reload"} aria-label={loadingHere ? "Stop loading" : "Reload"}>
           {loadingHere ? <IconX /> : <IconReload />}
         </button>
         <button className={`${nav} aria-pressed:bg-[var(--panel-2)] aria-pressed:text-[var(--txt)]`} disabled={state !== "live" || !!loadingHere || !!question || !shot || shot.url === "about:blank"} aria-pressed={picking}
