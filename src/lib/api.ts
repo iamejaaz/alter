@@ -380,6 +380,9 @@ export function attachedText(files: Attachment[]) {
 
 export const tooLong = /request too large|context.?(?:length|window|size)|maximum context|(?:prompt|input|request) (?:is )?too long|input token count|exceeds? the (?:maximum|available|model)[^.]*(?:tokens|context)/i;
 
+export const refusesImages = /image input|support image|no endpoints.*image|unknown variant .?image_url|image_url is only supported/i;
+const wantsText = /content must be a string/i;
+
 export function overLimit(message: string) {
   const [, limit, asked] = message.match(/request too large.*?\blimit:? (\d+).*?\brequested:? (\d+)/is) ?? [];
   return Number(limit) < Number(asked) ? Number(limit) / Number(asked) : 1;
@@ -713,6 +716,7 @@ export async function streamChat(
       } catch (e) {
         const message = String(e);
         if (signal.aborted || full || toolCalls.length) throw e;
+        if (wantsText.test(message) && /HTTP 4(?:00|22)\b/.test(message) && messages.some(m => Array.isArray(m.content))) throw new Error("This model does not support images.");
         if (settings.effort && !effortRejected && /reasoning[ _-]effort/i.test(message)) effortRejected = true;
         else if (settings.mode === "plan" && tools.length && /HTTP 4(?:00|04|22)\b/.test(message) && /\btools?\b|function.call/i.test(message) && !tooLong.test(message)) {
           tools = [];

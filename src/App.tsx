@@ -359,6 +359,7 @@ import {
   textSize,
   tooLong,
   overLimit,
+  refusesImages,
 } from "./lib/api";
 
 const fullPath = async (path: string, folder: string | null | undefined) => {
@@ -2086,8 +2087,8 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     undo.replace(making, { text: `New title: "${title}".`, late: true, undo: () => updateConversation(id, c => ({ ...c, title: old.title, titled: old.titled })) });
   };
 
-  const isRetryable = (msg: string) => !/system credential store/i.test(msg) && (
-    /\b(402|408|429|500|502|503|504|529)\b/.test(msg) ||
+  const isRetryable = (msg: string) => !/system credential store|^(?:Error: )?HTTP (?:400|401|404|405|413|422)\b/i.test(msg) && !refusesImages.test(msg) && (
+    /\b(402|408|429|500|502|503|504|529)\b/.test(msg.match(/^(?:Error: )?HTTP \d+/)?.[0] ?? msg) ||
     /payment|insufficient.?(balance|credit|fund)|out of credits|quota/i.test(msg) ||
     /rate.?limit|temporarily|unavailable|overloaded|provider returned error|upstream|capacity|try again|no instances|timed out|timeout|no response|error sending request|connection reset/i.test(
       msg
@@ -2140,7 +2141,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     if (isCodexUrl(settings.baseUrl) && isUnreachable(raw.split("\n\nCodex error output:")[0])) return "Alter couldn't reach Codex. Check your internet connection, VPN or proxy, then try again.";
     if (/thought_signature/i.test(raw))
       return "Alter can't run tools with this Gemini model. Send again to chat without tools, or switch to another connection for files and web.";
-    if (/image input|support image|no endpoints.*image/i.test(raw))
+    if (refusesImages.test(raw))
       return "This model can't read images. Switch to a model that can, then send again.";
     if (/request too large/i.test(raw)) return `This chat is larger than ${connLabel(settings)} accepts at once. ${providerSentence(raw) ?? raw}`;
     if (/\b429\b|rate.?limit|shared_pool/i.test(raw))
