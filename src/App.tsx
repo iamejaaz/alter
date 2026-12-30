@@ -4119,11 +4119,13 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     });
   const retryAnswer = (idx: number) => {
     if (!active || activeStreaming || idx < 0) return;
+    focusComposer();
     const m = active.messages[idx];
     void send({ text: m.prompt ?? m.content, display: m.prompt ? m.content : undefined, retry: true, redo: true, quote: m.quote, attachments: m.attachments, mode: m.mode, autoFixPr: m.autoFixPr, goal: m.goal, targetConvId: active.id, historyOverride: active.messages.slice(0, idx) });
   };
   const retryFailed = (idx: number) => {
     if (!active || activeStreaming) return;
+    focusComposer();
     const m = active.messages[idx];
     if (active.messages.slice(idx + 1).some((step) => !step.thought && (step.role === "tool" || step.content))) {
       const historyOverride = active.messages.map((step, i) => i === idx ? { ...step, failed: undefined } : step);
@@ -6343,6 +6345,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
                 if (historyEnd !== undefined) flushSync(showLatest);
                 const instant = latestStart > 0 || activeStreaming || window.matchMedia("(prefers-reduced-motion: reduce)").matches;
                 el.scrollTo({ top: el.scrollHeight, behavior: instant ? "instant" : "smooth" });
+                focusComposer();
               }}
               className="latest-button absolute bottom-full z-10 mb-2 flex items-center justify-center rounded-full border border-[var(--bd)] bg-[var(--panel)] text-sm text-[var(--txt-dim)] shadow-md hover:bg-[var(--panel-2)] hover:text-[var(--txt)]"
               title={activeStreaming ? `${liveStatus}. Scroll to the latest message` : "Scroll to the latest message"}
