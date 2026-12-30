@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { composing } from "../lib/escape";
 import { isShortcut, shortcutHint } from "../lib/shortcuts";
 import { ToolAsk } from "../lib/api";
-import { askTitle, describe, fileChanges, str } from "../lib/askText";
+import { askTitle, describe, fileChanges, placeNotes, str } from "../lib/askText";
 import { deletesFiles, forcePushes } from "../lib/tools";
 import { IconClose } from "./Icons";
 import Markdown from "./Markdown";
@@ -244,6 +244,7 @@ function Permission({ ask, first, onAnswer }: { ask: ToolAsk; first: boolean; on
           <button className="underline hover:text-[var(--txt)]" onClick={() => setAllDetail(true)}>Show all</button>
         </p>
       )}
+      {placeNotes(ask).map((note) => <p key={note} className="mt-1 shrink-0 break-words text-sm text-[var(--txt)]">{note}</p>)}
       {diff && diff.length > 0 && <Diff lines={long && !allLines ? diff.slice(0, 400) : diff} />}
       {long && !allLines && (
         <p className="mt-1 flex items-center gap-2 text-xs text-[var(--txt-dim)]">

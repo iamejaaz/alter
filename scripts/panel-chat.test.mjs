@@ -92,6 +92,7 @@ test("each kind of card has its title, detail and buttons", () => {
     [["Bash", { command: "rm -rf build" }], "command", "Allow a command that can delete files?", "rm -rf build\n\nIn folder /own"],
     [["Edit", { file_path: "/a", old_string: "x", new_string: "", replace_all: true }], "change", "Edit this file?", "/a\n\nOld text:\nx\n\nNew text:\n\n\nreplace_all: true"],
     [["Write", { file_path: "/a", content: "" }], "change", "Write this file?", "/a"],
+    [["Write", { file_path: "/a", content: "hi" }, { places: { "/a": "/b/c" } }], "change", "Write this file?", "/a\nThrough a link to /b/c\n\nhi"],
     [["Edit", { file_path: "/a", changes: [{ path: "/a", kind: "add", diff: "+x" }] }], "change", "Create this file?", "/a\nNew file\n+x"],
     [["Edit", { changes: [{ path: "/a", kind: "update", to: "/b", diff: "+x" }, { path: "/c", kind: "delete", diff: "-y" }] }], "change", "Change 2 files? 1 deleted", "/a\nMoves to /b\n+x\n\n/c\nDeleted\n-y"],
     [["mcp__notes__add", { text: "hi" }], "connector", "Use add from notes?", "text: hi"],

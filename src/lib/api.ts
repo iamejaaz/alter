@@ -1,3 +1,4 @@
+import { withPlaces } from "./acceptEdits";
 import { thinkingNow } from "./activity";
 import { allowedServers } from "./connectorScope";
 import type { CodexModel } from "../components/SpeedField";
@@ -1515,9 +1516,11 @@ export interface ToolAsk {
   site?: string | null;
   target?: string | null;
   names?: Record<string, string> | null;
+  places?: Record<string, string>;
 }
 
-export async function withSite(convId: string, ask: ToolAsk, everyStep = false): Promise<ToolAsk> {
+export async function withSite(convId: string, ask: ToolAsk, folder?: string | null, everyStep = false): Promise<ToolAsk> {
+  ask = await withPlaces(ask, folder);
   if (ask.site !== undefined || !(everyStep ? ask.tool.startsWith("mcp__tabs__") : BROWSER_ASKS.includes(ask.tool))) return ask;
   const found = await invoke<Pick<ToolAsk, "site" | "target" | "names"> | null>("tab_site", { chat: convId, tool: ask.tool.replace("mcp__tabs__", ""), input: ask.input }).catch(() => null);
   if (everyStep) return { ...ask, site: found?.site ?? null, target: found?.target ?? null, names: found?.names };

@@ -2989,7 +2989,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
             lastProgress.current.set(convId!, Date.now());
             if (cancelledId) withdrawn.add(cancelledId);
             if (ask && panel && (settings.mode !== "chat" || ask.questions)) {
-              ask = await withSite(convId!, { ...ask, suggestions: [] }, true);
+              ask = await withSite(convId!, { ...ask, suggestions: [] }, workDir, true);
               const auto = await panelAnswer(convId!, ask, limited, workDir);
               if (withdrawn.has(ask.id) || abortsRef.current[convId!] !== controller) return;
               if (interruptsRef.current[convId!]) return void answerAsk(convId!, ask, { behavior: "deny", message: "The user interrupted the turn." });
@@ -3012,7 +3012,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
               });
               return;
             }
-            ask = await withSite(convId!, ask);
+            ask = await withSite(convId!, ask, workDir);
             if (withdrawn.has(ask.id) || abortsRef.current[convId!] !== controller) return;
             const shown = ask;
             setAsks((a) => ({ ...a, [convId!]: [...(a[convId!] ?? []), shown] }));
@@ -3432,15 +3432,15 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
           const folder = chatFolder();
           let site: Partial<ToolAsk> = {};
           if (panel) {
-            const ask = await withSite(convId!, { id: "", tool, input, suggestions: [] }, true);
+            const ask = await withSite(convId!, { id: "", tool, input, suggestions: [] }, folder, true);
             const auto = await panelAnswer(convId!, ask, limited, folder);
             if (auto) return auto.behavior === "allow" && passStep(convId!, ask);
-            site = { site: ask.site, target: ask.target, names: ask.names };
+            site = { site: ask.site, target: ask.target, names: ask.names, places: ask.places };
           }
           if (["read_file", "list_dir", "list_tree", "search_files"].includes(tool) && await staysInside(input, folder)) return true;
           if (liveMode() === "edits" && await editsInside({ tool, input }, folder) && liveMode() === "edits") return true;
           return localAsk(convId!, tool, input, description, async (asked) => {
-            const ask = panel ? { ...asked, ...site } : await withSite(convId!, asked);
+            const ask = panel ? { ...asked, ...site } : await withSite(convId!, asked, folder);
             if (streamController.signal.aborted) return;
             setAsks((a) => ({ ...a, [convId!]: [...(a[convId!] ?? []), ask] }));
             if (seen(convId!, ask)) return;

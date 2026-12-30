@@ -431,6 +431,7 @@ mod worktree;
 mod repos;
 mod new_repo;
 mod link_draft;
+mod link_place;
 mod worktree_cleanup;
 mod checkpoint;
 mod rewind;
@@ -6349,6 +6350,7 @@ pub fn run() {
             agent_browser::media_reveal,
             agent_browser::media_size,
             agent_browser::media_clear,
+            link_place::link_places,
             open_in::installed_editors,
             open_in::open_in,
             repos::project_repos,

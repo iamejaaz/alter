@@ -102,11 +102,13 @@ const fields = (input: Record<string, unknown>, shown: string[] = []) => Object.
   }).join("\n");
 
 function changeText(ask: ToolAsk): string {
-  const { input } = ask;
+  const { input, places } = ask;
+  const linked = (path: string) => places?.[path] ? `\nThrough a link to ${places[path]}` : "";
   if (Array.isArray(input.changes)) return fileChanges(ask).map(c =>
-    `${c.path}${c.to ? `\nMoves to ${c.to}` : ""}${c.kind === "add" ? "\nNew file" : c.kind === "delete" ? "\nDeleted" : ""}\n${c.diff}`).join("\n\n");
-  const path = str(input.file_path) || str(input.notebook_path) || str(input.path);
-  if (!path) return "";
+    `${c.path}${c.to ? `\nMoves to ${c.to}` : ""}${linked(c.to || c.path)}${c.kind === "add" ? "\nNew file" : c.kind === "delete" ? "\nDeleted" : ""}\n${c.diff}`).join("\n\n");
+  const named = str(input.file_path) || str(input.notebook_path) || str(input.path);
+  if (!named) return "";
+  const path = named + linked(named);
   const has = (key: string) => typeof input[key] === "string";
   if (has("old_string") && has("new_string")) {
     const rest = fields(input, ["file_path", "path", "old_string", "new_string"]);
