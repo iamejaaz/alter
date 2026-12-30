@@ -1,7 +1,7 @@
 import type { MouseEvent as ReactMouseEvent } from "react";
 
 type Span = [number, number];
-let pressed: { value: string; char?: number; at: number } | undefined;
+let pressed: { shown: HTMLElement; value: string; char?: number; at: number } | undefined;
 
 function hit(field: HTMLTextAreaElement, shown: HTMLElement, gap: number, x: number, y: number) {
   const box = shown.getBoundingClientRect();
@@ -50,7 +50,7 @@ export function pointAtSpoken(e: ReactMouseEvent<HTMLTextAreaElement>, shown: HT
   if (!found) return;
   e.preventDefault();
   field.focus({ preventScroll: true });
-  if (clicks < 2 || pressed?.value !== value) pressed = { value, ...found };
+  if (clicks < 2 || pressed?.shown !== shown || pressed.value !== value) pressed = { shown, value, ...found };
   const span = ({ at, char }: { at: number; char?: number }): Span => {
     if (clicks < 2) return [at, at];
     if (clicks === 2) return char === undefined ? [at, at] : wordAt(value, char);
