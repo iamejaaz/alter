@@ -104,17 +104,22 @@ const fields = (input: Record<string, unknown>, shown: string[] = [], strict = f
 function changeText(ask: ToolAsk, strict = false): string {
   const { input } = ask;
   const list = (shown: string[]) => fields(input, shown, strict);
-  if (Array.isArray(input.changes)) return fileChanges(ask).map(c =>
-    `${c.path}${c.to ? `\nMoves to ${c.to}` : ""}${c.kind === "add" ? "\nNew file" : c.kind === "delete" ? "\nDeleted" : ""}\n${c.diff}`).concat(strict ? list(["changes"]) || [] : []).join("\n\n");
-  const path = str(input.file_path) || str(input.notebook_path) || str(input.path);
-  if (!path) return "";
+  if (Array.isArray(input.changes)) return fileChanges(ask).map(c => {
+    const { path, kind, diff, to, ...rest } = c;
+    const more = strict && fields({ ...rest, ...(!["add", "delete", "update"].includes(kind) && { kind }) }, [], true);
+    return `${valueText(path)}${to ? `\nMoves to ${valueText(to)}` : ""}${kind === "add" ? "\nNew file" : kind === "delete" ? "\nDeleted" : ""}${more ? `\n${more}` : ""}\n${valueText(diff)}`;
+  }).concat(strict ? list(["changes"]) || [] : []).join("\n\n");
+  const at = ["file_path", "notebook_path", "path"].find(key => str(input[key]));
+  if (!at) return "";
+  const path = str(input[at]);
+  const paths = (usual: string[]) => strict ? [at] : usual;
   const has = (key: string) => typeof input[key] === "string";
   if (has("old_string") && has("new_string")) {
-    const rest = list(["file_path", "path", "old_string", "new_string"]);
+    const rest = list([...paths(["file_path", "path"]), "old_string", "new_string"]);
     return [path, `Old text:\n${input.old_string}`, `New text:\n${input.new_string}`, ...(rest ? [rest] : [])].join("\n\n");
   }
-  if (has("content")) return [path, str(input.content), list(["file_path", "path", "content"])].filter(Boolean).join("\n\n");
-  const rest = list(["file_path", "notebook_path", "path"]);
+  if (has("content")) return [path, str(input.content), list([...paths(["file_path", "path"]), "content"])].filter(Boolean).join("\n\n");
+  const rest = list(paths(["file_path", "notebook_path", "path"]));
   return rest && `${path}\n\n${rest}`;
 }
 

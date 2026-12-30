@@ -33,6 +33,8 @@ test("a card on the phone hides nothing", () => {
   for (const empty of [card("mcp__x__wipe"), card("Other"), card("Bash", { command: "" })]) assert.equal(empty.here, false);
   assert.equal(card("mcp__x__set", { a: 1, limit: null }).detail, "a: 1\nlimit: null");
   assert.match(card("Edit", { file_path: "a", old_string: "x", new_string: "y", replace_all: null }).detail, /replace_all: null/);
+  assert.equal(card("Write", { file_path: "/a", path: "/b", content: "x" }).detail, "/a\n\nx\n\npath: /b");
+  assert.equal(card("Edit", { changes: [{ path: ["/a"], kind: "add", diff: "+b", mode: "0777" }] }).detail, '[\n  "/a"\n]\nNew file\nmode: 0777\n+b');
   assert.match(card("Bash", { command: "curl https://ex\u0430mple.com" }).detail, /ex\\u\{430\}mple/);
   assert.match(card("WebFetch", { url: "https://\u0430\u0440\u0440.com" }).detail, /https:\/\/\\u\{430\}\\u\{440\}/);
   assert.match(card("Bash", { command: "\uff52\uff4d -r \u{1d5ba} \u0261it \u212ail" }).detail, /^\\u\{ff52\}\\u\{ff4d\} -r \\u\{1d5ba\} \\u\{261\}it \\u\{212a\}il\n/);
