@@ -63,6 +63,7 @@ class Main : Activity() {
         window.statusBarColor = Color.TRANSPARENT
         window.navigationBarColor = Color.TRANSPARENT
         window.isNavigationBarContrastEnforced = false
+        if (Build.VERSION.SDK_INT >= 33) setRecentsScreenshotEnabled(false)
         look = Look(this)
         build()
         home()
@@ -315,6 +316,18 @@ class Main : Activity() {
         if (Store.paired) Push.register(this)
         Update.look(this)
         changed()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        if (Build.VERSION.SDK_INT >= 33) return
+        secret(false)
+        changed()
+    }
+
+    override fun onPause() {
+        if (Build.VERSION.SDK_INT < 33) secret(true)
+        super.onPause()
     }
 
     override fun onStop() {
