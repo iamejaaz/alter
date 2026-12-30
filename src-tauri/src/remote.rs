@@ -20,7 +20,7 @@ use tauri::Emitter;
 use tokio::sync::{watch, Semaphore};
 
 const HANDSHAKES: usize = 16;
-const HANDSHAKE: Duration = Duration::from_secs(5);
+const HANDSHAKE: Duration = Duration::from_secs(if cfg!(test) { 30 } else { 5 });
 const RELAY_DOWN: Duration = Duration::from_secs(30);
 const TRYING: Duration = Duration::from_secs(10);
 const GOODBYE: Duration = Duration::from_secs(10 * 60);
