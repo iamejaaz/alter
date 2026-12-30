@@ -40,7 +40,7 @@ function wordAt(value: string, char: number): Span {
 }
 
 export function pointAtSpoken(e: ReactMouseEvent<HTMLTextAreaElement>, shown: HTMLElement, place: Span, hold: (span?: Span) => void) {
-  if (e.button !== 0) return;
+  if (e.button !== 0 || e.nativeEvent.offsetX >= e.currentTarget.clientWidth) return;
   const field = e.currentTarget;
   const { value, selectionStart, selectionEnd } = field;
   const gap = place[1];
