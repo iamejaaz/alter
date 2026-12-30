@@ -1202,7 +1202,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
       if (step > 0) {
         if (end === undefined) return false;
         const next = renderItems.findIndex((item, i) => i >= end! && isPrompt(item));
-        end = next < 0 ? undefined : Math.max(next + 1, end + historyPageSize);
+        end = next < 0 ? undefined : next + historyPageSize;
         showHistory(historyStart, end);
         return true;
       }
