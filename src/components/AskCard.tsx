@@ -197,8 +197,10 @@ function Permission({ ask, first, onAnswer }: { ask: ToolAsk; first: boolean; on
   const hint = (id: "allow" | "deny") => keys ? shortcutHint(id) : undefined;
   const edits = ["Edit", "MultiEdit", "Write", "NotebookEdit"].includes(ask.tool);
   const diff = editDiff(ask);
-  const [link] = Object.keys(ask.places ?? {});
-  const linked = link && d.detail && placeNote(ask, link, d.detail);
+  const links = Object.keys(ask.places ?? {});
+  const linked = links.length > 0 && (d.detail ? placeNote(ask, links[0], d.detail)
+    : links.length > 1 ? `${links.length} of these files go through a link. The real place is below each name.`
+    : "1 of these files goes through a link. The real place is below its name.");
   const plan = ask.tool === "ExitPlanMode";
   const [allLines, setAllLines] = useState(false);
   const long = (ask.tool === "Write" || ask.engine === "codex") && !!diff && diff.length > 400;
