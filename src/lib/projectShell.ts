@@ -1,5 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
-import { IS_WINDOWS } from "./store";
+import { IS_MAC, IS_WINDOWS } from "./store";
 import type { Terminal } from "@xterm/xterm";
 import { confirmDialog } from "./confirm";
 import { subscribeSize, textSize } from "./textSize";
@@ -148,6 +148,14 @@ export function openProjectShell(chat: string, cwd: string, old?: ProjectShell):
       quiet = 0;
       void poll();
     };
+    terminal.attachCustomKeyEventHandler(event => {
+      const windowsCopy = IS_WINDOWS && !event.shiftKey && terminal.hasSelection();
+      if (IS_MAC || event.type !== "keydown" || event.code !== "KeyC" || !event.ctrlKey || event.altKey || event.metaKey || !(event.shiftKey || windowsCopy)) return true;
+      event.preventDefault();
+      if (terminal.hasSelection()) void navigator.clipboard.writeText(terminal.getSelection()).catch(() => {});
+      if (windowsCopy) terminal.clearSelection();
+      return false;
+    });
     terminal.onResize(({cols,rows}) => { resize = [cols,rows]; pollNow(); });
     for (const name of ["keydown", "keypress", "input", "mousedown", "wheel"])
       root.addEventListener(name, event => { if (!event.isTrusted) event.stopImmediatePropagation(); }, true);
