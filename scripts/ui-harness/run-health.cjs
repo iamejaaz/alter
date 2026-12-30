@@ -94,7 +94,7 @@ const assert = require("node:assert/strict");
         assert.equal(await calls(), baseline);
         assert.equal(await problem.count(), 0);
       } else {
-        const checks = { checking: /Checking whether/, responsive: /provider answered/, unanswered: /No response to the status check/ };
+        const checks = { checking: /Checking whether/, responsive: /Thinking · The provider answered/, unanswered: /No response to the status check/ };
         if (checks[scenario]) {
           await page.getByText(checks[scenario]).waitFor();
           await emit(thinking);

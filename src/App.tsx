@@ -474,6 +474,8 @@ import UsageDialog from "./components/UsageDialog";
 const loadSettings = () => import("./components/SettingsPanel");
 const SettingsPanel = lazy(loadSettings);
 
+const ANSWERED = "The provider answered a status check.";
+
 function RunCheck({ convId, runId, phase }: { convId: string; runId: string; phase: string }) {
   const [report, setReport] = useState("");
   const [manual, setManual] = useState(0);
@@ -487,7 +489,7 @@ function RunCheck({ convId, runId, phase }: { convId: string; runId: string; pha
       setReport(!run ? "Couldn't confirm this run. Check the last steps before resending."
         : run.status !== "running" ? "Run ended without a final update. Review the last steps before resending."
         : run.probe === "checking" ? "Checking whether the provider is responding…"
-        : run.probe === "responsive" ? "The provider answered. Waiting for the next step."
+        : run.probe === "responsive" ? ANSWERED
         : run.probe === "unanswered" ? "No response to the status check. Review the last steps before stopping or retrying."
         : manual ? "The local run is still open. You can wait or press Stop." : "");
       timer = window.setTimeout(check, run?.probe === "checking" ? 5000 : 60000);
@@ -497,7 +499,7 @@ function RunCheck({ convId, runId, phase }: { convId: string; runId: string; pha
   }, [convId, runId, manual]);
   return (
     <div className="flex flex-wrap items-center gap-x-2">
-      <span role="status">{report || phase}</span>
+      <span role="status">{report === ANSWERED ? `${phase} · ${report}` : report || phase}</span>
       <button type="button" className="min-h-6 underline hover:text-[var(--txt)]" onClick={() => setManual(n => n + 1)}>Check status</button>
     </div>
   );
