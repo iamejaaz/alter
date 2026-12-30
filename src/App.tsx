@@ -1683,8 +1683,14 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
         if (preview) setPreview(null);
         else if (showPalette) setShowPalette(false);
         else if (view === "settings") closeSettings();
-        else if (artifact) setArtifact(null);
-        else if (runsRoutineId) setRunsRoutineId(null);
+        else if (artifact || runsRoutineId) {
+          const at = document.activeElement;
+          if (artifact) setArtifact(null);
+          else setRunsRoutineId(null);
+          requestAnimationFrame(() => {
+            if (at !== document.body && document.activeElement === document.body) (panelToggle.current ?? browserToggle.current)?.focus();
+          });
+        }
         else if (browserPane && view === "chat") {
           paneDismissed.current = true;
           setBrowserPane(false);
@@ -5461,7 +5467,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
   const waitingChats = conversations.filter(c => c.id !== activeId && !c.snoozedUntil && asks[c.id]?.length).length;
   const shownGoal = goalOf(active ?? undefined, isCodexUrl(settings.baseUrl));
   const sendGoal = (action: string) => void send({ text: `/goal ${action}`, targetConvId: active!.id });
-  const goalActions = { onPause: () => sendGoal("pause"), onResume: () => sendGoal("resume"), onClear: () => sendGoal("clear") };
+  const goalActions = { onPause: () => sendGoal("pause"), onResume: () => sendGoal("resume"), onClear: () => { sendGoal("clear"); if (goalOver(shownGoal!)) focusComposer(); } };
   const listedChats = useRef<string[]>([]);
   const openListed = (step: number, digit?: number) => {
     const ids = listedChats.current;
@@ -6169,7 +6175,13 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
               {scheduled
                 .filter((x) => x.convId === activeId)
                 .map((item) => (
-                  <div key={item.id} className="flex justify-end animate-fade-up">
+                  <div key={item.id} className="flex justify-end animate-fade-up"
+                    onKeyDown={e => {
+                      if (e.key !== "Escape" || e.defaultPrevented || changingTime !== item.id) return;
+                      e.preventDefault();
+                      setChangingTime(null);
+                      e.currentTarget.querySelector<HTMLElement>("button[aria-expanded=true]")?.focus();
+                    }}>
                     <div className="max-w-[80%] rounded-xl border border-dashed border-[var(--bd)] px-4 py-2.5 text-sm leading-[1.5] whitespace-pre-wrap [overflow-wrap:anywhere] text-[var(--txt-dim)] [transform:translateZ(0)]">
                       <span className="mb-1 flex flex-wrap items-center justify-between gap-x-3 gap-y-0.5 text-xs text-[var(--txt-faint)]">
                         {item.editDraft !== undefined ? `Paused · ${whenLabel(item.at)}` : resumePaused(item) ? "Resume paused" : item.resume ? `Resumes ${whenLabel(item.at)}` : item.at <= Date.now() ? "Sends when this turn finishes" : `Sends ${whenLabel(item.at)}`}
@@ -6222,10 +6234,11 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
                             if (e.key !== "Escape" || composing(e.nativeEvent) || item.at <= Date.now()) return;
                             e.preventDefault();
                             editScheduled(item, { editDraft: undefined });
+                            focusComposer();
                           }} />
                       ) : resumePaused(item) ? `Switch back to ${modeLabels[item.resume?.mode ?? "auto"]} to resume automatically within 24 hours of the reset.` : item.resume?.corrected ? "The provider moved the reset time. Alter will try once more." : item.resume ? "Usage limit reached. Alter will try once after the reset." : item.text}
                       {changingTime === item.id && item.editDraft === undefined && <div className="mt-2 whitespace-normal">
-                        <WhenPicker onPick={at => { editScheduled(item, { at }); setChangingTime(null); }} />
+                        <WhenPicker onPick={at => { editScheduled(item, { at }); setChangingTime(null); focusComposer(); }} />
                       </div>}
                     </div>
                   </div>
