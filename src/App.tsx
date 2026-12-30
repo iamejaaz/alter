@@ -2121,6 +2121,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
   };
   const humanizeError = (raw: string, settings: Settings = settingsFor(activeId ?? undefined)): string => {
     const others = available.length > 1;
+    const usual = connections.find(c => c.id === settings.activeConnectionId)?.model;
     if (limitNotice.test(raw.trim())) return raw.trim();
     if (/^API Error: .*(?:\((?:ECONNREFUSED|ConnectionRefused|ENOTFOUND|EAI_AGAIN|FailedToOpenSocket|ENETUNREACH|ENETDOWN|EHOSTUNREACH|EHOSTDOWN)\)|Check your internet connection)/.test(raw))
       return "Alter couldn't reach Claude. Check your internet connection, VPN or proxy, then try again.";
@@ -2147,7 +2148,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     if (/\b401\b|invalid.?api|valid api key|unauthor|no auth/i.test(raw))
       return "The API key was rejected. Check the key for this connection in Settings.";
     if (/\b404\b/.test(raw) || (!isLocalAgentUrl(settings.baseUrl) && /model.?not.?(?:exist|found)/i.test(raw)))
-      return "This provider doesn't have that model. Choose another one in Settings.";
+      return `This provider doesn't have that model. Choose ${usual && usual !== settings.model ? `${usual} in the model menu, or another one` : "another one"} in Settings.`;
     const most = raw.includes(" error output:\n") ? 600 : 240;
     raw = providerSentence(raw) ?? raw;
     return raw.length > most ? raw.slice(0, most) + "…" : raw;
@@ -4801,8 +4802,10 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     return [fam < 0 ? 98 : fam, -(m ? Number(m[2]) * 100 + Number(m[3] ?? 0) : 0)];
   };
   const KNOWN_CLAUDE_MODELS = ["claude-fable-5-2", "claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5"];
-  const presetModels =
-    Object.values(PROVIDER_PRESETS).find((p) => p.baseUrl.replace(/\/$/, "") === settings.baseUrl?.replace(/\/$/, ""))?.models ?? [];
+  const apiModels = [...new Set([
+    ...(Object.values(PROVIDER_PRESETS).find((p) => p.baseUrl.replace(/\/$/, "") === settings.baseUrl?.replace(/\/$/, ""))?.models ?? []),
+    connections.find(c => c.id === settings.activeConnectionId)?.model ?? "", settings.model,
+  ])].filter(Boolean);
   const CLAUDE_MODELS: { id: string; label: string }[] = [
     { id: "claude-code", label: "Default" },
     ...[...new Set([...(foundClaudeModels.length ? foundClaudeModels : KNOWN_CLAUDE_MODELS), ...(settings.model?.startsWith("claude-") && settings.model !== "claude-code" ? [settings.model] : [])])]
@@ -7046,15 +7049,15 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
                     />
                   );
                 })()}
-                {!claudeCodeActive && !isCodexUrl(settings.baseUrl) && presetModels.length > 1 && (
+                {!claudeCodeActive && !isCodexUrl(settings.baseUrl) && apiModels.length > 1 && (
                   <SelectField variant="composer" className="max-w-[220px]"
                     value={settings.model}
                     onChange={setClaudeModel}
-                    options={[...new Set([...presetModels, settings.model])].map((m) => ({ value: m, label: modelLabel(m) }))}
+                    options={apiModels.map((m) => ({ value: m, label: modelLabel(m) }))}
                     title="Model"
                   />
                 )}
-                {!claudeCodeActive && !isCodexUrl(settings.baseUrl) && presetModels.length <= 1 &&
+                {!claudeCodeActive && !isCodexUrl(settings.baseUrl) && apiModels.length <= 1 &&
                   <button title={settings.model} onClick={() => openSettings("connections")} className="min-w-0 truncate rounded-lg px-2 py-1 font-medium hover:bg-[var(--panel)]">{settings.model || "Configure…"}</button>}
                 </div>
                 {isCodexUrl(settings.baseUrl) && catalogStatus !== "ready" && (
