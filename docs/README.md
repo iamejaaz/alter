@@ -14,7 +14,7 @@ Alter is a Tauri desktop chat app (Rust backend, React front end) with a browser
 | [Bridge and extension](bridge-and-extension.md) | The panel beside a page, what its chats may do, the browser tools, connecting, extension settings and the local bridge |
 | [Privacy policy of the extension](extension-privacy.md) | What the browser extension reads, who gets it, what is kept and how to delete it |
 | [Agents in the browser panel](agents.md) | Skills, folders and plugin settings for chats beside a page |
-| [Troubleshooting](troubleshooting.md) | Every error message Alter shows, with cause and fix |
+| [Troubleshooting](troubleshooting.md) | Common error messages, with cause and fix |
 
 ## If you have an error
 

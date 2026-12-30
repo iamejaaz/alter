@@ -24,23 +24,32 @@ Find the exact message, read the cause, apply the fix. Messages are grouped by w
 | `Claude Code isn't installed` or `Codex isn't installed` while it runs fine in Terminal | Alter could not find it in your login shell's PATH or the usual install folders, for example the shell profile prints a prompt and takes longer than 5 seconds, or the program lives in an unusual folder | Use **Install** on the card in Settings, Connections, or **Locate…** and pick the file `which codex` prints in Terminal (or the app that contains it) |
 | `did not answer --version, so it does not look like the codex CLI.` after Locate | The picked file is not the CLI, for example the app's own window program | Pick the app itself and let Alter search inside it, or the file `which codex` prints |
 | `This version of Claude Code is too old for Alter.` after **Sign in** | The installed Claude Code has no sign-in command that Alter can use | Run `claude update` in Terminal, then choose **Sign in** again |
-| `Not signed in` under Claude Code on this Mac | `claude auth status` reports logged out | Click Sign in, finish in the browser. If the browser did not open use the link under the button, or Sign in from Terminal instead |
+| `Sign in required` under Claude Code | `claude auth status` reports logged out | Click Sign in, finish in the browser. If the browser did not open use the link under the button, or Sign in from Terminal instead |
 | `Claude Code isn't signed in, or its login expired. Sign in to continue.` in a chat | The CLI refused with an auth error | The Sign in button appears next to the error. Same flow |
-| `Couldn't start Claude Code — is the claude CLI installed and on your PATH?` | The binary was found but did not start | Run `claude --version` in Terminal. Reinstall if it fails |
+| `Claude Code isn't installed.` in a chat | The `claude` program was moved or removed | Settings, Connections, Claude Code, **Install**, or **Locate…** if you still have it |
+| `Couldn't start Claude Code (…)` | The program was found but did not start | Run `claude --version` in Terminal. Reinstall if it fails |
 | `Can't reach Claude. Trying again, 4 of 10` while a Claude Code chat works | No internet, or a network that blocks Claude | Check the connection. Claude Code tries again by itself and the text goes away when it answers. `Claude is not answering` means its servers returned an error |
 | `Claude Code could not start.` in a chat | Claude Code closed before it answered, for example because of a connector or a setting it cannot read | Read the Claude Code error output under the message. Alter hides the connection's API key and connector keys in it. Fix what it names, then send again |
 | `Claude Code process closed — try again.` | The CLI exited mid turn | Send the message again. The chat resumes its session |
 | The page in your browser was closed during a sign in | Alter still waits for it, up to 5 minutes | Click **Open the sign in page**, or **Cancel** and then Sign in again |
 | `Sign in timed out after 5 minutes. Try again.` | The browser flow was not completed | Click Sign in again and finish in the browser |
 | `Codex isn't installed.` | Neither `codex` in PATH nor `/Applications/Codex.app` | Install the Codex app or `codex` CLI |
-| `Login expired` under Codex | `codex login status` says logged in, but a real request failed | Click Sign in again |
+| `Codex isn't signed in, or its login expired. Sign in to continue.` in a chat | The saved login no longer works | Click **Sign in** next to the error |
 | `This ChatGPT account can't use Codex.` | Free ChatGPT plan | Codex needs Plus, Pro, Team or Enterprise, or sign in with another account |
 | `Codex didn't start within a minute.` or `Codex closed unexpectedly.` | The app server did not come up | Read the Codex error output under the message. Run `codex --version` in Terminal. Reinstall if it fails |
-| `Connected. (No model list returned.)` after Test | The endpoint answered but has no models route | Nothing to fix. Type the model name yourself |
-| Test fails with 401 or 403 | Wrong key, or the key has no access to the model | Check the key on the provider's site |
+| `No models found. Enter a model ID manually.` after **Find models** | The endpoint answered but has no models route | Nothing to fix. Type the model name yourself |
+| `The API key was rejected.` in a chat, or 401 or 403 in a test | Wrong key, or the key has no access to the model | Check the key on the provider's site |
+| `Nothing answers at the address of this connection (HTTP 404).` or `This address answered with a web page, not with an API.` | The Base URL is not the API root, often because `/v1` is missing | Correct the Base URL, for example `https://api.openai.com/v1`, then choose **Find models** |
+| `This provider doesn't have that model.` | The model was retired, or its name is wrong | Choose another model in the model menu, or change the model of the connection in Settings |
+| `… is out of credits.` | The API account has no balance left | Top it up on the provider's site |
+| `… is rate-limited right now.` | Too many requests or tokens in a short time | Wait a moment. Alter already tried again by itself |
+| `Alter couldn't reach …` | No internet, a VPN or proxy, or a wrong Base URL | Check the connection and the Base URL |
+| `Could not run Git, because it is not installed on this computer.` | Repositories, plugins and Undo need Git | Install it from [git-scm.com](https://git-scm.com), then try again |
+| `EACCES: permission denied` while Codex installs in Terminal | The shared npm folder belongs to the system | Wait. Alter then installs Codex into `~/.npm-global` in your home folder |
+| `Installing Codex needs Node.js.` or `needs Node (npm) or Homebrew` | Codex is installed with npm | Install [Node.js](https://nodejs.org), then choose **Install** again |
 | Test fails with a connection error | Wrong Base URL, or the host blocks the request | The URL must end at the API root, for example `https://api.deepseek.com`. Alter adds `/chat/completions` |
 | `<name> was unavailable — switched to <other>` | Older versions switched automatically when a provider failed | Update Alter. Retries now stay on the selected connection |
-| `⏳ Claude session limit reached` | Your Claude plan's session, usage or weekly cap | Wait for the reset in the message, or use an HTTP connection meanwhile. All Claude models share the cap |
+| `Claude Code session limit reached.` | Your Claude plan's session, usage or weekly cap | Wait for the reset in the message, or use an HTTP connection meanwhile. All Claude models share the cap |
 
 ## Chat
 
@@ -54,7 +63,7 @@ Find the exact message, read the cause, apply the fix. Messages are grouped by w
 | `Alter is not allowed to open this folder` | Your user has no right to enter the folder of this chat, or a folder above it | Choose another folder, or change its permissions |
 | This chat’s folder was moved or deleted | The folder attached to this chat is no longer at that path | Select **Choose folder** and pick its new place, or put the folder back and select **Check again** |
 | A permission or question card appeared and I cannot type | The turn is waiting for the card | Answer, Skip or Deny. Esc interrupts the turn |
-| Message says `Sending at the next step` and nothing happens | The running turn has not reached a step boundary | Press Esc to interrupt it now, or × on the bubble to drop the message |
+| Message says `Will be read after the current step` and nothing happens | The running turn has not reached a step boundary | Press Esc to interrupt it now, or × on the bubble to drop the message |
 | Scheduled message did not send | Alter was closed at that time, or the chat's connection failed | It sends when Alter next opens. Check the chat for an error under it |
 | Routine never runs | Alter was not open at the time. Missed daily or weekly runs do not catch up | Keep Alter open or install the background service. Run now does the same as a scheduled run |
 | A scheduled run is listed under Failed | The connection returned an error or an empty answer | Open the run to read the error, then choose **Retry** |
@@ -73,9 +82,9 @@ Find the exact message, read the cause, apply the fix. Messages are grouped by w
 | Message | Cause | Fix |
 | --- | --- | --- |
 | Update is waiting | A chat, a background task or a program in a terminal of Alter is still running | Let it finish or stop it, or choose **Force update** in **Settings → General**, which stops it. For automatic installation, close the window or quit Alter when your work is done |
-| No **Update automatically** switch | This build uses another update method | Use **Check for updates** or **View releases** for downloaded copies. Mac builds from a local checkout use **Update** to rebuild from source |
-| Update reports a missing Git checkout or a connection error on a downloaded copy | Earlier downloaded builds expected the source checkout | Install the [latest release](https://github.com/iamejaaz/alter/releases/latest) for your platform. Use **Check for updates** in General or **View releases** on older versions |
-| `Your local branch has commits that are not on the remote` | You committed locally, so a fast forward is not possible | `git pull --rebase` by hand in the repo |
+| No **Update automatically** switch | This build uses another update method | Use **Check for updates** for downloaded copies. Mac builds from a local checkout use **Update** to rebuild from source |
+| Update reports a missing Git checkout or a connection error on a downloaded copy | Earlier downloaded builds expected the source checkout | Install the [latest release](https://github.com/iamejaaz/alter/releases/latest) for your platform. Use **Check for updates** in General |
+| `Your local … has commits that are not in …, so it can't be fast forwarded.` | You committed locally, so a fast forward is not possible | `git pull --rebase` by hand in the repo |
 | `You have local changes to files the update touches.` | Uncommitted edits clash with incoming ones | Commit or stash them, then Update |
 | A page still shows an old button of the extension | The extension reloaded but open tabs keep the old script | Refresh the tab |
 
@@ -114,7 +123,7 @@ Find the exact message, read the cause, apply the fix. Messages are grouped by w
 
 | Message | Cause | Fix |
 | --- | --- | --- |
-| `Not connected to Alter. Open the Alter extension settings and click Connect.` or the title `Connect to Alter` in the panel | The extension was never connected to this app | Click **Agree and connect** in the panel or in the extension settings, then **Allow** in Alter, then **Connect** on that page |
+| `Not connected to Alter. Click Connect above.` or the title `Connect to Alter` in the panel | The extension was never connected to this app | Click **Agree and connect** in the panel or in the extension settings, then **Allow** in Alter, then **Connect** on that page |
 | `The Alter extension is not connected` in a chat | No browser with the extension is open, the extension is off, or it was never connected | Click **Set up the extension** in the notice above the message box, or **Use Alter’s browser**. If the extension is installed, open that browser |
 | `The Alter extension is not connected in Brave.` and names another browser | You named a browser that has no connected extension | Add it to that browser under Settings, Browser extension, or tell the chat to use the other one |
 | `You chose not to allow this browser.` | You clicked **Don’t allow** in the last 5 minutes | Settings, Browser extension, **Set up**, or **Go to** your browser if the steps are still open |
@@ -149,7 +158,7 @@ Find the exact message, read the cause, apply the fix. Messages are grouped by w
 | A skill does not load in the panel on Claude Code | The skill runs a command while it loads | Ask the chat to read the skill and run the command, or use it in Alter |
 | `gh` or another command has no network in the panel | The chat runs on Codex | Use Claude Code or an API connection, or go on in Alter |
 | No button of a plugin on a page | The plugin is not installed or too old, or the page is not one it names | **Settings → Plugins** shows the sites. Update the plugin and refresh the page |
-| `can't run gh: …` | `gh` missing or not signed in | `gh auth login` |
+| A command says that `gh` is not found or not signed in | `gh` missing or not signed in | `gh auth login` |
 
 ## Where to look when nothing above matches
 
