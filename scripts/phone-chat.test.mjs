@@ -90,6 +90,14 @@ test("a message from the phone keeps the mode and is plain text", async () => {
   assert.deepEqual((await ask({ do: "list" })).ok.chats.map(c => [c.chat, c.state, c.project]), [["c1", "idle", "Website"]]);
 });
 
+test("a message from the phone ends the snooze of a chat", async () => {
+  const { state, ask } = app([chat({ snoozedUntil: 9e15 })]);
+  await ask({ do: "send", chat: "c1", text: "x", mode: "ask" });
+  assert.equal(state.chats[0].snoozedUntil, 9e15);
+  await ask({ do: "send", chat: "c1", text: "x", mode: "auto" });
+  assert.equal(state.chats[0].snoozedUntil, undefined);
+});
+
 test("a new chat from the phone asks first, works only in a known folder and starts once", async () => {
   const { state, ask } = app([chat(), chat({ id: "p", panel: true })]);
   const start = { do: "new", project: "p1", text: "/goal ship it" };

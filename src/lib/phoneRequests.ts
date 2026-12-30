@@ -145,6 +145,7 @@ export function createPhone(now: () => PhoneApp) {
     const mode = modeOf(chat);
     if (r.mode !== mode) throw new Refused("mode", `This chat is now in ${now().modeName(mode)}. Send again?`, { mode });
     const item = { ...itemOf(r, mode), after: true };
+    if (chat.snoozedUntil) now().update(id, c => ({ ...c, snoozedUntil: undefined }));
     const working = now().running(id) || (!!chat.queue?.length && !chat.queueHeld);
     const paused = !working && chat.queueHeld === "stopped" && !!chat.queue?.length && chat.queue.every(q => q.from === "phone");
     if (working || paused) now().update(id, c => ({ ...c, queue: [...(c.queue ?? []), item], ...(paused && { queueHeld: undefined }) }));
