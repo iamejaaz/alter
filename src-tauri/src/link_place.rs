@@ -17,7 +17,12 @@ fn write_place(path: &Path) -> Option<PathBuf> {
         let next = real.join(next);
         path = match next.read_link() {
             Ok(link) => real.join(link).join(rest.as_path()),
-            Err(_) => return Some(plain(&next.join(rest.as_path()))),
+            Err(_) => {
+                let place = next.join(rest.as_path());
+                let flat = plain(&place);
+                if flat == place { return Some(flat) }
+                flat
+            }
         };
     }
     None
@@ -33,12 +38,12 @@ fn link_place(folder: &Path, path: &str) -> Option<String> {
     if !path.is_absolute() || crate::agent_browser::on_other_computer(&path, folder) {
         return None;
     }
-    let named = plain(&path);
-    let (named, above) = match (named.strip_prefix(folder), folder.canonicalize()) {
+    let flat = plain(&path);
+    let (named, above) = match (flat.strip_prefix(folder), folder.canonicalize()) {
         (Ok(inside), Ok(root)) => (root.join(inside), folder),
-        _ => (named, Path::new("")),
+        _ => (flat.clone(), Path::new("")),
     };
-    if !path.ancestors().take_while(|part| *part != above).any(Path::is_symlink) {
+    if ![&path, &flat].iter().any(|path| path.ancestors().take_while(|part| *part != above).any(Path::is_symlink)) {
         return None;
     }
     let (place, named) = (shown(&write_place(&path)?), shown(&named));
@@ -90,6 +95,7 @@ mod tests {
         for (path, place) in [
             ("src/a.txt", None), ("src/deep/new.txt", None), ("src/../src/a.txt", None), ("loop.txt", None), ("/dev/null/x", None),
             ("link.txt", away("b.txt")), ("dir/b.txt", away("b.txt")), ("dir/deep/c.txt", away("deep/c.txt")), ("new.txt", away("later.txt")),
+            ("new/../link.txt", away("b.txt")), ("new/../dir/c.txt", away("c.txt")), ("new/../src/a.txt", None),
         ] {
             assert_eq!(link_place(&root, path), place, "{path}");
             assert_eq!(link_place(&root, root.join(path).to_str().unwrap()), place, "{path}");
