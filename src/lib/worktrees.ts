@@ -11,21 +11,24 @@ export interface WorktreeState {
   problem: string | null;
 }
 
-const heavy = /(^|\/)(node_modules|target|dist|build|out|env|venv|\.venv|__pycache__|\.cache|\.DS_Store)(\/|$)|\.pyc$/;
+const heavy = /(^|\/)(node_modules|venv|\.venv|__pycache__|\.cache|\.DS_Store)(\/|$)|\.pyc$/;
 const count = (n: number, one: string) => `${n} ${one}${n === 1 ? "" : "s"}`;
 
 export const changedText = (n: number) => `${count(n, "file")} not committed`;
 export const commitsText = (n: number) => `${count(n, "commit")} only here`;
 export const inFolder = (folder: string | undefined, path: string) => !!folder && (folder === path || (folder.startsWith(path) && /[\\/]/.test(folder[path.length])));
 
+export function ignoredNames(states: WorktreeState[]) {
+  const own = [...new Set(states.flatMap(state => state.ignored))].filter(name => !heavy.test(name));
+  return own.slice(0, 6).join(", ") + (own.length > 6 ? ` and ${own.length - 6} more` : "");
+}
+
 export function lossText(states: WorktreeState[]) {
   const kept = states.filter(state => state.keeps_branch).map(state => state.branch);
-  const names = [...new Set(states.flatMap(state => state.ignored))];
-  const own = names.filter(name => !heavy.test(name));
-  const shown = own.slice(0, 6).join(", ") + (own.length > 6 ? ` and ${own.length - 6} more` : "");
+  const own = ignoredNames(states);
   return [
     kept.length ? `${kept.length === 1 ? "The branch" : "The branches"} ${kept.join(", ")} and all commits stay in the repository.` : "Its commits are also on another branch or on the remote, so the branch goes too.",
-    own.length ? `These files that Git ignores are deleted: ${shown}.` : names.length ? "Ignored folders such as node_modules are deleted too." : "",
+    own ? `These files that Git ignores are deleted: ${own}.` : states.some(state => state.ignored.length) ? "Ignored folders such as node_modules are deleted too." : "",
   ].filter(Boolean).join(" ");
 }
 

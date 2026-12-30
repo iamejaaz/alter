@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { baseName } from "../lib/chatProject";
 import { confirmDialog } from "../lib/confirm";
-import { changedText, commitsText, inFolder, lossText, removeWorktree, type WorktreeState } from "../lib/worktrees";
+import { changedText, commitsText, ignoredNames, inFolder, lossText, removeWorktree, type WorktreeState } from "../lib/worktrees";
 import { busyProjectShells, projectShells } from "../lib/projectShell";
 import Row, { action } from "./SettingsRow";
 
@@ -98,7 +98,7 @@ export default function Worktrees({ chats, unread, onRelease }: { chats: Worktre
                 <div className="min-w-0 flex-1 text-[0.8125rem] leading-snug" title={entry.path}>
                   <p className="truncate text-[var(--txt)]">{entry.branch || baseName(entry.path)}</p>
                   <p className="truncate text-[var(--txt-dim)]">{[entry.repo && baseName(entry.repo), users.length ? users.map(chat => chat.title + (chat.archived ? " (archived)" : "")).join(", ") : unread ? "Maybe used by a chat that could not be opened" : "No chat", size !== undefined && sizeText(size)].filter(Boolean).join(" · ")}</p>
-                  <p className={can ? "text-[var(--txt-faint)]" : "text-[var(--txt-dim)]"}>{why || (!ready ? "Checking…" : ready.commits ? commitsText(ready.commits) : "Nothing to lose")}</p>
+                  <p className={can ? "text-[var(--txt-faint)]" : "text-[var(--txt-dim)]"}>{why || (!ready ? "Checking…" : [ready.commits && commitsText(ready.commits), ignoredNames([ready]) && `Files Git ignores: ${ignoredNames([ready])}`].filter(Boolean).join(" · ") || "Nothing to lose")}</p>
                 </div>
                 <button className={action} disabled={!can || working} title={can ? undefined : why || "Checking"} onClick={() => void remove([entry])}>Remove</button>
               </li>
@@ -106,7 +106,7 @@ export default function Worktrees({ chats, unread, onRelease }: { chats: Worktre
           })}
         </ul>}
         {spare.length > 1 && <div className="mt-3 flex flex-wrap items-center justify-between gap-3">
-          <p className="min-w-0 flex-1 text-[0.8125rem] text-[var(--txt-dim)]">{spare.length} have nothing to lose and no open chat.</p>
+          <p className="min-w-0 flex-1 text-[0.8125rem] text-[var(--txt-dim)]">{spare.length} have no changes or commits of their own and no open chat.</p>
           <button className={action} disabled={working} onClick={() => void remove(spare)}>{working ? "Removing…" : `Remove these ${spare.length}`}</button>
         </div>}
         {note && <p role="status" className="mt-3 text-[0.8125rem] text-[var(--txt-dim)]">{note}</p>}
