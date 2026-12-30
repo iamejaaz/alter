@@ -448,6 +448,7 @@ import {
   whenLabel,
   limitResetAt,
   PlanItem,
+  isGeminiUrl,
   PROVIDER_PRESETS,
   builtInCommands,
   nearCommand,
@@ -2760,7 +2761,8 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     // Gemini reasoning models require a proprietary "thought_signature" round-trip that
     // the OpenAI tool format can't carry, so they error on multi-turn tool use.
     // Run them tool-free — they're excellent as chat + vision + coding models.
-    const isGemini = /generativelanguage\.googleapis\.com/i.test(settings.baseUrl);
+    const isGemini = isGeminiUrl(settings.baseUrl);
+    if (isGemini && freshConv && mode !== "chat") setConvInfo(convId, toolsRefused);
     let canAct = ["auto", "edits", "ask"].includes(mode) && !isGemini && !withoutTools(settings);
     let useTools = canAct || (mode === "plan" && !isGemini);
     const proj = projects.find((p) => p.id === context.projectId);
@@ -4924,7 +4926,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
   const [installedSkills, setClaudeSkills] = useState<{ name: string; description: string; project?: boolean; file?: string }[]>([]);
   const claudeSkills = installedSkills.filter((s) => !settings.skillsOff?.includes(s.name));
   const ownClaudeSkills = claudeSkills.filter((s) => !s.project);
-  const apiSkills = !isLocalAgentUrl(settings.baseUrl) && !/generativelanguage\.googleapis\.com/i.test(settings.baseUrl) && ["auto", "edits", "ask"].includes(chatMode);
+  const apiSkills = !isLocalAgentUrl(settings.baseUrl) && !isGeminiUrl(settings.baseUrl) && ["auto", "edits", "ask"].includes(chatMode);
   const apiChat = !isLocalAgentUrl(settings.baseUrl);
   const apiTools = apiSkills && !withoutTools(settings);
   const promptEstimate = useMemo(() => apiChat ? Math.round((buildSystemPrompt(memories, chatMode, skills.filter(s => !s.off), ownClaudeSkills, apiTools).length +

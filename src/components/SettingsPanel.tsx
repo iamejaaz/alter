@@ -7,7 +7,7 @@ import React, { useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { disable, enable, isEnabled } from "@tauri-apps/plugin-autostart";
 import { open } from "@tauri-apps/plugin-dialog";
-import { CLAUDE_CODE_URL, CODEX_URL, freeProfile, Profile, profileName, storage, Connection, DEFAULT_SETTINGS, IS_MAC, isClaudeCodeUrl, isCodexUrl, isLocalAgentUrl, isLoopbackEndpoint, MemoryItem, Project, PROVIDER_PRESETS, Routine, Settings, Skill, newId, sameMemory } from "../lib/store";
+import { CLAUDE_CODE_URL, CODEX_URL, freeProfile, Profile, profileName, storage, Connection, DEFAULT_SETTINGS, IS_MAC, isClaudeCodeUrl, isCodexUrl, isGeminiUrl, isLocalAgentUrl, isLoopbackEndpoint, MemoryItem, Project, PROVIDER_PRESETS, Routine, Settings, Skill, newId, sameMemory } from "../lib/store";
 import { listen } from "@tauri-apps/api/event";
 import { cancelCliLogin, cliInstallTerminal, cliLogin, cliLoginTerminal, cliSetPath, cliStatus, CliStatus, streamChat, testConnection } from "../lib/api";
 import { isUnreachable, providerSentence, serverOrigin, unreachable } from "../lib/unreachable";
@@ -1513,6 +1513,7 @@ export default function SettingsPanel({ connectorProblems, apps, onPluginsChange
                       </Row>
                       <Row
                         title="Model"
+                        desc={isGeminiUrl(editing.baseUrl) ? "Chat only. Gemini cannot use files, commands or the web in Alter." : undefined}
                         control={
                           <SelectField title="Model" value={editing.model} className="w-full"
                             onChange={model => editConnection({ ...editing, model })}

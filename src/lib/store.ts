@@ -193,6 +193,7 @@ export const CLAUDE_CODE_URL = "claude-code://local";
 export const isClaudeCodeUrl = (u: string) => u.startsWith("claude-code");
 export const CODEX_URL = "codex://local";
 export const isCodexUrl = (u: string) => u.startsWith("codex://");
+export const isGeminiUrl = (u: string) => /generativelanguage\.googleapis\.com/i.test(u);
 export const isLocalAgentUrl = (u: string) => isClaudeCodeUrl(u) || isCodexUrl(u);
 export const usualEffort = (url: string): Effort | undefined => isLocalAgentUrl(url) ? "medium" : undefined;
 export const effortAfterSwitch = (effort: Effort | undefined, from: string, to: string) => effort === usualEffort(from) ? usualEffort(to) : effort;
