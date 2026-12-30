@@ -87,7 +87,7 @@ const assert = require("node:assert/strict");
       await shot("6-done");
       await button("Done").click();
       await set({ phones });
-      await page.getByText("Connected now").waitFor();
+      await page.getByText(phones[1].name).waitFor();
       assert.equal(await page.getByText(/^Added /).count(), 2);
       await shot("7-phones");
       await set({ connecting: true });
