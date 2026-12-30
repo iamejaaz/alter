@@ -157,7 +157,7 @@ export function detailOf(ask: ToolAsk, kind: CardKind, folder?: string | null, s
   }
   if (kind === "step" && ask.tool === "mcp__tabs__batch") {
     const actions = Array.isArray(input.actions) ? input.actions as { tool?: unknown; args?: unknown }[] : [];
-    if (!actions.length || !actions.every(a => a && typeof a.tool === "string")) return "";
+    if (!actions.length || !actions.every(a => a && typeof a.tool === "string" && Object.keys(a).every(key => key === "tool" || key === "args"))) return "";
     return join(actions.map(({ tool, ...rest }, i) => {
       const { args, ...more } = rest;
       const text = stepText({ ...(args && typeof args === "object" ? args : args === undefined ? {} : { args }), ...more }, ask.names, strict);
