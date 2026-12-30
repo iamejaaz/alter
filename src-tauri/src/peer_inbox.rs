@@ -10,14 +10,19 @@ pub fn arrived<R: Runtime>(app: &AppHandle<R>, event: &str, payload: Value) -> b
     if event != "alter://peer-message" {
         return app.emit(event, payload).is_ok();
     }
-    {
-        let mut waiting = WAITING.lock().unwrap_or_else(|e| e.into_inner());
-        if waiting.len() >= MOST {
-            return false;
-        }
-        waiting.push(payload);
+    let kept = keep(payload);
+    if kept {
+        let _ = app.emit(event, ());
     }
-    let _ = app.emit(event, ());
+    kept
+}
+
+fn keep(payload: Value) -> bool {
+    let mut waiting = WAITING.lock().unwrap_or_else(|e| e.into_inner());
+    if waiting.len() >= MOST {
+        return false;
+    }
+    waiting.push(payload);
     true
 }
 
@@ -28,8 +33,7 @@ pub fn take_peer_messages() -> Vec<Value> {
 
 #[test]
 fn a_message_waits_for_the_window_and_a_full_list_refuses_more() {
-    let app = tauri::test::mock_app();
-    let add = |n: usize| arrived(app.handle(), "alter://peer-message", serde_json::json!({ "msgId": n }));
+    let add = |n: usize| keep(serde_json::json!({ "msgId": n }));
     assert!((0..MOST).all(add));
     assert!(!add(MOST));
     let taken = take_peer_messages();
