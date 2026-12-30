@@ -314,7 +314,7 @@ async function pollTabs() {
   try {
     await tabsReady;
     for (;;) {
-      const r = await postBridge("/browser/next", { browser: browserId, name: browserName(), asks: askCount });
+      const r = await postBridge("/browser/next", { browser: browserId, name: browserName(), copy: chrome.runtime.id, asks: askCount });
       askCount = r?.ok ? r.body?.asks ?? askCount : 0;
       showBadge();
       if (!r || !r.ok) break;

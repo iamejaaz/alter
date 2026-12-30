@@ -52,7 +52,7 @@ It works in Brave, Chrome, Edge, Arc, Vivaldi, Opera and Chromium. [Watch the se
 4. A page of the extension opens and shows a code. Alter shows the same code. Click **Allow** in Alter, then **Connect** on that page.
 5. Click the Alter button in the browser toolbar. The panel opens beside the page.
 
-The setup page ticks each step when Alter sees that it is done, and names the browsers that are connected. **If this does not work** under a step says what to try.
+The setup page ticks each step when Alter sees that it is done, and names the browsers that are connected. It also says when two copies of the extension are connected in one browser, so you can remove one. **If this does not work** under a step says what to try.
 
 When a chat needs your browser and the extension is not connected, the chat gives these steps, and a notice above the message box offers **Set up the extension** and **Use Alter’s browser**. The second one carries on in the [agent browser](chat.md#agent-browser), which does not have your sign ins.
 

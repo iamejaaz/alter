@@ -98,6 +98,11 @@ export default function ExtensionPage({ state }: { state: ExtensionState }) {
       <p role="status" className={`pt-1 text-[0.8125rem] ${linked ? "text-[var(--ok)]" : "text-[var(--txt-dim)]"}`}>
         {connectedText(state)}{!linked && step === 0 && " If you already added it, open that browser."}
       </p>
+      {!!state.twice?.length && (
+        <p role="status" className="pt-1 text-[0.8125rem] text-[var(--txt)]">
+          Alter is added twice in {state.twice.join(" and ")}, so a chat may use either copy. Open the extensions page there and remove the copy you do not need.
+        </p>
+      )}
       {at === 0 && (
         <Row
           title={linked ? "Add to another browser" : "Add to your browser"}

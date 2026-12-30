@@ -38,6 +38,7 @@ struct Chat {
 struct Poll {
     at: Instant,
     name: String,
+    copy: String,
 }
 
 struct Site {
@@ -175,6 +176,16 @@ fn connected() -> Vec<String> {
     names
 }
 
+fn twice() -> Vec<String> {
+    let s = state();
+    let mut copies: Vec<(&str, &str)> = s.polls.values().filter(|p| p.at.elapsed() < Duration::from_secs(45) && !p.name.is_empty() && !p.copy.is_empty()).map(|p| (p.name.as_str(), p.copy.as_str())).collect();
+    copies.sort();
+    copies.dedup();
+    let mut names: Vec<String> = copies.windows(2).filter(|two| two[0].0 == two[1].0).map(|two| two[0].0.to_string()).collect();
+    names.dedup();
+    names
+}
+
 fn polled_since(browser: &str, since: Instant) -> bool {
     !browser.is_empty() && state().polls.get(browser).is_some_and(|p| p.at > since)
 }
@@ -209,8 +220,9 @@ pub fn next_command(body: &str) -> serde_json::Value {
     let until = start + Duration::from_secs(20);
     let asks = sent["asks"].as_u64();
     let soon = if asks.is_some() { start } else { start + Duration::from_secs(2) };
+    let short = |key: &str| sent[key].as_str().unwrap_or_default().chars().take(40).collect::<String>();
     let mut s = state();
-    s.polls.insert(name.clone(), Poll { at: Instant::now(), name: sent["name"].as_str().unwrap_or_default().chars().take(40).collect() });
+    s.polls.insert(name.clone(), Poll { at: Instant::now(), name: short("name"), copy: short("copy") });
     loop {
         let mine = s.queue.iter().position(|id| {
             let (pinned, named) = s.jobs.get(id).and_then(|job| s.chats.get(&job.chat)).map(|chat| (chat.browser.as_str(), chat.named)).unwrap_or_default();
@@ -705,6 +717,7 @@ pub fn tab_control_status() -> serde_json::Value {
     let mut out = crate::extension::progress(polled_since);
     out["connected"] = (!browsers.is_empty()).into();
     out["browsers"] = browsers.into();
+    out["twice"] = twice().into();
     out
 }
 
@@ -731,6 +744,16 @@ mod tests {
 
     fn answer(cmd: &serde_json::Value, text: &str) {
         put_result(&serde_json::json!({ "id": cmd["id"], "ok": true, "result": { "text": text } }).to_string());
+    }
+
+    #[test]
+    fn two_copies_in_one_browser_are_told_apart_from_two_profiles() {
+        let _one = alone();
+        for (id, name, copy) in [("1", "Brave", "a"), ("2", "Brave", "b"), ("3", "Chrome", "a"), ("4", "Chrome", "a"), ("5", "Edge", "a"), ("6", "Edge", "")] {
+            state().polls.insert(id.into(), Poll { at: Instant::now(), name: name.into(), copy: copy.into() });
+        }
+        assert_eq!(connected(), ["Brave", "Chrome", "Edge"]);
+        assert_eq!(twice(), ["Brave"]);
     }
 
     #[test]
@@ -841,7 +864,7 @@ mod tests {
         let poll = |browser: &str, name: &str| next_command(&serde_json::json!({ "browser": browser, "name": name }).to_string());
         let named = |said: &'static str| std::thread::spawn(move || call("a", "tabs_list", serde_json::json!({ "browser": said }), None, LIMITS));
         for (id, name) in [("one", "Chrome"), ("two", "Brave")] {
-            state().polls.insert(id.into(), Poll { at: Instant::now(), name: name.into() });
+            state().polls.insert(id.into(), Poll { at: Instant::now(), name: name.into(), copy: String::new() });
         }
         assert_eq!(connected(), ["Brave", "Chrome"]);
         let out = named("brave browser");
@@ -1025,7 +1048,7 @@ mod tests {
         let _one = alone();
         panel("panel-3");
         for (id, name) in [("one", "Chrome"), ("brave", "Brave")] {
-            state().polls.insert(id.into(), Poll { at: Instant::now(), name: name.into() });
+            state().polls.insert(id.into(), Poll { at: Instant::now(), name: name.into(), copy: String::new() });
         }
         tie("panel-3", "brave");
         let args = serde_json::json!({ "tab": 1, "panel": false, "target": "https://example.org", "browser": "Chrome" });

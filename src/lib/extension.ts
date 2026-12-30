@@ -4,7 +4,7 @@ import { invoke } from "@tauri-apps/api/core";
 export const extensionMissing = (text: string) => /^(?:Error: |<tool_use_error>)*The Alter extension is not connected/.test(text);
 
 type Stage = "" | "waiting" | "allowed" | "connected" | "refused" | "expired";
-export interface ExtensionState { connected: boolean; browsers: string[]; setup: number; stage: Stage; code: string; asker: string | null }
+export interface ExtensionState { connected: boolean; browsers: string[]; twice?: string[]; setup: number; stage: Stage; code: string; asker: string | null }
 
 export function useExtension() {
   const [state, setState] = useState<ExtensionState>({ connected: false, browsers: [], setup: 0, stage: "", code: "", asker: null });

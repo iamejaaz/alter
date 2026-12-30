@@ -43,7 +43,7 @@ const assert = require("node:assert/strict");
           const CHATS =`).replace("log.push(cmd);", `
             log.push(cmd);
             if (cmd.startsWith("extension_") || cmd === "claude_code") window.calls.push([cmd, args]);
-            if (cmd === "tab_control_status") return { connected: !!window.linked, browsers: window.linked || [], setup: window.setupNumber || 0, stage: window.stage || "", code: ["waiting", "allowed"].includes(window.stage) ? "482 917" : "", asker: window.asker || null };
+            if (cmd === "tab_control_status") return { connected: !!window.linked, browsers: window.linked || [], twice: window.twice || [], setup: window.setupNumber || 0, stage: window.stage || "", code: ["waiting", "allowed"].includes(window.stage) ? "482 917" : "", asker: window.asker || null };
             if (cmd === "extension_set_up" && window.failing) throw "The extension could not be copied: disk full";
             if (cmd === "extension_set_up") { window.stage = ""; window.setupNumber = (window.setupNumber || 0) + 1; return { folder: "/Users/example/browser-extension/Alter", setup: window.setupNumber }; }
             if (cmd === "extension_pair_pending") return window.pending ?? null;
@@ -199,6 +199,13 @@ const assert = require("node:assert/strict");
       await heading("Chrome is connected");
       await page.evaluate(() => { window.linked = ["Brave", "Chrome"]; });
       await page.getByText("Extension connected in Brave and Chrome.", { exact: true }).waitFor();
+      const twice = page.getByText("Alter is added twice in Chrome", { exact: false });
+      assert.equal(await twice.count(), 0);
+      await page.evaluate(() => { window.twice = ["Chrome"]; });
+      await twice.waitFor();
+      await shot("extension-twice");
+      await page.evaluate(() => { window.twice = []; });
+      await twice.waitFor({ state: "hidden" });
       await press("Done");
       await page.getByText("Add to another browser", { exact: true }).waitFor();
       await page.getByText("Connect with a token instead", { exact: true }).click();
