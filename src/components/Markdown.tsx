@@ -48,7 +48,7 @@ function linkImage(img: HTMLImageElement) {
 }
 
 function nameLink(link: HTMLAnchorElement) {
-  const href = link.getAttribute("href")!;
+  const href = link.getAttribute("href") ?? "";
   const file = linkedFile(href);
   if (file) return void (link.title = `Open ${refLabel(file)}`);
   if (!/^(?:https?:\/\/|mailto:)/i.test(href)) return link.replaceWith(...link.childNodes);
@@ -80,7 +80,7 @@ function blockHtml(raw: string, links: string, tail: boolean) {
   const lexer = new marked.Lexer();
   Object.assign(lexer.tokens.links, JSON.parse(links));
   const tokens = lexer.lex(raw);
-  marked.walkTokens(tokens, token => { if (token.type === "link") token.href = fileLink(token.href) ?? token.href; });
+  marked.walkTokens(tokens, token => { if (token.type === "link") token.href = /^localhost:\d/i.test(token.href) ? `http://${token.href}` : fileLink(token.href) ?? token.href; });
   const body = DOMPurify.sanitize(marked.parser(tokens), {
     USE_PROFILES: { html: true },
     FORBID_TAGS: ["style", "form", "button", "input", "select", "textarea", "dialog", "base", "link", "meta", "map", "area", "video", "audio"],
@@ -91,7 +91,7 @@ function blockHtml(raw: string, links: string, tail: boolean) {
   for (const block of body.children) if (block instanceof HTMLElement) block.dir = "auto";
   body.querySelectorAll<HTMLElement>("pre, code").forEach(code => { code.dir = "ltr"; });
   body.querySelectorAll("img").forEach(linkImage);
-  body.querySelectorAll<HTMLAnchorElement>("a[href]").forEach(nameLink);
+  body.querySelectorAll<HTMLAnchorElement>("a").forEach(nameLink);
   body.querySelectorAll<HTMLElement>("code").forEach(code => {
     const file = !code.closest("pre, a") && namedFile(code.textContent ?? "");
     if (!file) return;
