@@ -34,6 +34,8 @@ interface Watch {
   chatId?: string;
   handled?: string[];
   passes?: number;
+  fails?: number;
+  retryAt?: number;
   stopped?: boolean;
   waiting?: boolean;
 }
@@ -87,8 +89,9 @@ export function usePrMonitor(
   const [problems, setProblems] = useState<Record<string, string>>({});
   const [watch, setWatch] = useState<Record<string, Watch>>(loadWatch);
   const ref = useRef(watch);
-  const setFlag = (key: string, patch: Watch) => {
-    const next = { ...ref.current, [key]: { ...ref.current[key], ...patch } };
+  const setFlag = (key: string, patch: Watch | ((now: Watch) => Watch)) => {
+    const now = ref.current[key];
+    const next = { ...ref.current, [key]: { ...now, ...(typeof patch === "function" ? patch(now ?? {}) : patch) } };
     ref.current = next;
     setWatch(next);
     try {
@@ -156,8 +159,9 @@ export function usePrMonitor(
             current.passed(owner, p);
           } else if (!checks && p.ci !== "none" && !w.waiting) setFlag(p.key, { waiting: true });
           green.current.set(p.key, checks);
+          const again = !!w.retryAt && w.retryAt <= Date.now();
           const seen = new Set(w.handled);
-          if (!p.events?.some(event => !seen.has(event))) continue;
+          if (!p.events?.some(event => again || !seen.has(event))) continue;
           const handled = [...new Set([...seen, ...p.events])].slice(-600);
           if ((w.passes ?? 0) >= MAX_PASSES) {
             setFlag(p.key, { autoFix: false, stopped: true, passes: 0 });
@@ -165,7 +169,7 @@ export function usePrMonitor(
             continue;
           }
           current.enqueue(owner, p);
-          setFlag(p.key, { chatId: owner, handled });
+          setFlag(p.key, { chatId: owner, handled, retryAt: undefined, ...(!again && { fails: 0 }) });
         }
       }
     };
@@ -403,7 +407,7 @@ export default function PrChips({
                       onChange={(e) => {
                         if (flag === "autoMerge") return void setAutoMerge(p, e.target.checked);
                         setFlag(p.key, flag === "autoFix"
-                          ? { autoFix: e.target.checked, chatId: chatId ?? undefined, passes: 0, stopped: false, waiting: false }
+                          ? { autoFix: e.target.checked, chatId: chatId ?? undefined, passes: 0, fails: 0, retryAt: undefined, stopped: false, waiting: false }
                           : { [flag]: e.target.checked });
                       }}
                       className="h-3.5 w-3.5 shrink-0 accent-indigo-500"

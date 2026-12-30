@@ -160,6 +160,7 @@ function useSavedUsage() {
 }
 
 type TurnOutcome = "finished" | "stopped" | "limited" | "failed";
+const AUTO_FIX_WAITS = [1, 5, 15, 60];
 
 const claudeModes = { auto: "bypassPermissions", edits: "default", ask: "default", plan: "plan", chat: "chat" };
 const wokenModes: Record<string, Mode> = { bypassPermissions: "auto", default: "ask", plan: "plan", chat: "chat", "review-auto": "auto", "review-ask": "ask", "review-plan": "plan" };
@@ -816,6 +817,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
   const [selMenu, setSelMenu] = useState<{ x: number; y: number; text: string } | null>(null);
   const INFLIGHT_KEY = "alter.inflight";
   const RESUME_TEXT = "The app was quit while you were working. Please continue from where you left off.";
+  const CONTINUE_TEXT = "Continue from where you stopped.";
   const setInflight = (convId: string, on: boolean) => {
     try {
       const ids = (JSON.parse(localStorage.getItem(INFLIGHT_KEY) || "[]") as string[]).filter((x) => x !== convId);
@@ -2739,7 +2741,8 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     const runId = opts?.reattach?.runId ?? newId();
     const restore = opts?.reattach && destination?.activeRun;
     const byRoutine = restore ? !!restore.routine : !!opts?.routineId || (!!(opts?.resumed || woken) && !!destination?.routineId);
-    const autoFixPr = opts?.autoFixPr ?? (opts?.resumed || opts?.text === RESUME_TEXT ? destination?.messages.filter(m => m.role === "user" && !m.hidden).pop()?.autoFixPr : undefined);
+    const lastAsk = destination?.messages.filter(m => m.role === "user" && !m.hidden).pop();
+    const autoFixPr = opts?.autoFixPr ?? (restore ? destination?.messages[restore.start]?.autoFixPr : opts?.resumed || opts?.text === RESUME_TEXT || opts?.text === CONTINUE_TEXT ? lastAsk?.autoFixPr : undefined);
     const userMsg: Message = restore && destination ? destination.messages[restore.start] : { role: "user", createdAt: Date.now(), content: shown, skillText: skill ? typed : undefined, prompt: !skill && display !== undefined && typed !== shown ? typed : undefined, mode: opts?.mode, autoFixPr, goal: opts?.goal || opts?.resumed?.goal || undefined, resume: opts?.resumed, attachments: atts.length ? atts.map(storedAttachment) : undefined, quote: q ?? undefined, page: opts?.page, req: opts?.req, hidden: opts?.hidden, woke: !!woken || undefined, peerPrompt: !!opts?.onPeerReply || undefined };
     const putBack = cut !== null && editAt?.putBack ? editAt.undo?.from : undefined;
     let priorMessages = opts?.historyOverride ?? (conversations.find((c) => c.id === convId)?.messages ?? []).slice(0, cut ?? undefined);
@@ -2750,6 +2753,13 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     if (!restore) userMsg.undo = destination?.messages.slice(priorMessages.length).find(m => m.undo)?.undo;
     const open = isCodexUrl(settings.baseUrl) ? [] : (destination?.taskSnapshot?.tasks ?? [])
       .filter(t => t.backgroundTask && t.status === (restore ? "stopped" : "running")).map(t => ({ ...t, summary: undefined }));
+    if (autoFixPr && !restore) {
+      updateConversation(convId, c => {
+        const queue = c.queue?.filter(q => q.autoFixPr !== autoFixPr);
+        return { ...c, queue: queue?.length ? queue : undefined };
+      });
+      prMonitor.setFlag(autoFixPr, w => ({ retryAt: undefined, passes: (w.passes ?? 0) + Number(!redo && opts?.text !== RESUME_TEXT) }));
+    }
     updateConversation(convId, (c) => ({
       ...c,
       handoffDone: redoHandoff ? undefined : c.handoffDone,
@@ -2866,10 +2876,18 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
           ended(t) ? { ...t, status: "stopped", summary: outcome === "limited" ? "Stopped at the usage limit" : t.summary } : t
         ) } };
       });
-      if (autoFixPr && watchedRef.current.has(convId!) && (outcome === "failed" || (outcome === "limited" && !resumeSet))) prMonitor.setFlag(autoFixPr, { handled: [] });
+      let gaveUp = false;
+      if (autoFixPr && outcome !== "stopped") prMonitor.setFlag(autoFixPr, w => {
+        if (outcome === "finished") return { fails: 0 };
+        const passes = Math.max(0, (w.passes ?? 0) - Number(!redo));
+        if (outcome === "limited") return { passes, retryAt: resumeSet ? undefined : Date.now() };
+        const wait = AUTO_FIX_WAITS[w.fails ?? 0];
+        gaveUp = !wait;
+        return { passes, fails: (w.fails ?? 0) + 1, retryAt: wait && Date.now() + wait * 60000 };
+      });
       if (isLocalAgentUrl(settings.baseUrl)) receipts.current.set(convId!, runId);
       updateConversation(convId!, c => ({ ...c, activeRun: undefined, checkpoint: undefined }));
-      finishedTurn(convId!, Date.now() - startedAt, outcome, byRoutine, !!opts?.due || (!!autoFixPr && outcome === "limited"));
+      finishedTurn(convId!, Date.now() - startedAt, outcome, byRoutine, !!opts?.due || gaveUp || (!!autoFixPr && outcome === "limited" && !(lastAsk?.autoFixPr && destination?.limitEnds)));
       setInflight(convId!, false);
       setStreamingIds((ids) => ids.filter((x) => x !== convId));
       delete abortsRef.current[convId!];
@@ -3023,7 +3041,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
           ?.filter(m => m.runId === runId || (retry && destination?.followUps?.some(f => f.id === m.id)))
           .map(m => m.id) : undefined;
         const item: Scheduled = {
-          id: newId(), convId: convId!, at, text: "Continue from where you stopped.",
+          id: newId(), convId: convId!, at, text: CONTINUE_TEXT,
           resume: { ...context, weekly: weekly || undefined, pendingIds: pendingIds?.length ? pendingIds : undefined, corrected: retry ? true : undefined, provider: onCodex ? "codex" : "claude", alterProfile, connection: settings.activeConnectionId, model: liveRuns.current[convId!]?.model ?? settings.model, userAt: lastRequest, mode: liveRuns.current[convId!]?.mode ?? mode, goal: (goalAsk ? goalAsk.action !== "clear" : !!restore?.goal && parseGoal(userMsg.content)?.action !== "clear") || undefined },
         };
         resumeSet = true;
@@ -3951,7 +3969,6 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     if (!ready?.queue?.length) return;
     const [next, ...rest] = ready.queue;
     updateConversation(ready.id, (c) => ({ ...c, queue: rest.length ? rest : undefined }));
-    if (next.autoFixPr) prMonitor.setFlag(next.autoFixPr, { passes: (prMonitor.watch[next.autoFixPr]?.passes ?? 0) + 1 });
     void send({ ...next, mode: next.from === "panel" ? "ask" : next.mode, title: ready.bridge ? ready.title : undefined, targetConvId: ready.id });
   }, [streamingIds, conversations, settings, recovering, prMonitor.watch, prMonitor.metas]);
 
@@ -3992,14 +4009,14 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
   }, [streamingIds, settings]);
 
   const resumeAt = (convId: string, at: number) => {
-    setScheduled((prev) => [...prev, { id: newId(), convId, text: "Continue from where you stopped.", at }].sort((a, b) => a.at - b.at));
+    setScheduled((prev) => [...prev, { id: newId(), convId, text: CONTINUE_TEXT, at }].sort((a, b) => a.at - b.at));
     setConvError(convId, null);
     setError(null);
   };
   const ResumeButton = ({ convId, text, cls, received }: { convId: string; text: string; cls: string; received?: number }) => {
     if (scheduled.some(x => x.convId === convId && x.resume)) return null;
     const at = offeredReset(text, usageProvider?.reading, received);
-    if (!at || scheduled.some((x) => x.convId === convId && x.text === "Continue from where you stopped." && Math.abs(x.at - at) < 120_000)) return null;
+    if (!at || scheduled.some((x) => x.convId === convId && x.text === CONTINUE_TEXT && Math.abs(x.at - at) < 120_000)) return null;
     return (
       <button onClick={() => resumeAt(convId, at)} className={cls} title="Sends “Continue from where you stopped.” into this chat when the limit resets">
         Continue {whenLabel(at)}
@@ -4097,7 +4114,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     const now = Date.now();
     if (recovering.length) return;
     const reset = conversations.find(c => c.queueHeld === "limit" && c.limitEnds && c.limitEnds <= now && c.queue?.every(q => q.autoFixPr) &&
-      !scheduled.some(x => x.convId === c.id && x.resume));
+      !scheduled.some(x => x.convId === c.id && (x.resume || x.text === CONTINUE_TEXT)));
     if (reset) updateConversation(reset.id, c => ({ ...c, queueHeld: undefined }));
     const picked: Scheduled[] = [];
     const turnedOff = (x: Scheduled) => !!x.resume && !mayResume(settings.resumeAfterLimit, !!x.resume.weekly);
@@ -6154,7 +6171,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
                         <div className="mt-0.5 flex flex-wrap items-center gap-1.5 select-none">
                           {!activeStreaming && !active.peer && i === active.messages.length - 1 &&
                             plainReply(m) && (m.limitMessage || limitNotice.test(active.messages[i].content.trim())) &&
-                            !scheduled.some(x => x.convId === active.id && x.text === "Continue from where you stopped.") &&
+                            !scheduled.some(x => x.convId === active.id && x.text === CONTINUE_TEXT) &&
                             active.messages.some(x => x.role === "user" && !x.hidden) && (
                             <>
                               <button type="button" className="rounded-lg border border-[var(--bd)] px-3 py-1 text-[0.8125rem] hover:bg-[var(--panel-2)]"
