@@ -3,6 +3,7 @@ import { IS_MAC, IS_WINDOWS } from "./store";
 import type { Terminal } from "@xterm/xterm";
 import { confirmDialog } from "./confirm";
 import { subscribeSize, textSize } from "./textSize";
+import { linkAddresses, terminalLinks } from "./terminalLinks";
 import { nextChunk, PASTE_LIMIT, pasteLines, pasteText } from "./terminalPaste";
 
 export interface ProjectShell {
@@ -94,10 +95,12 @@ export function openProjectShell(chat: string, cwd: string, old?: ProjectShell):
       selectionBackground: color("--txt") + "33",
     });
     const fontSize = () => Math.round(textSize() * 13 / 16);
-    const terminal = new Terminal({ cursorBlink: true, fontSize: fontSize(), scrollback: 3000, minimumContrastRatio: 4.5, theme: theme() });
+    const linkHandler = terminalLinks(root);
+    const terminal = new Terminal({ linkHandler, cursorBlink: true, fontSize: fontSize(), scrollback: 3000, minimumContrastRatio: 4.5, theme: theme() });
     shell.terminal = terminal;
     const fit = new FitAddon();
     terminal.loadAddon(fit);
+    linkAddresses(terminal, linkHandler);
     terminal.open(root);
     fit.fit();
     let wake = () => {};
