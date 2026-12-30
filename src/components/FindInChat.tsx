@@ -1,21 +1,18 @@
-import { RefObject, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { foldPlaces, fold } from "../lib/chatSearch";
+import { RefObject, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState } from "react";
+import { foldPlaces, fold, mayShow } from "../lib/chatSearch";
 import { composing } from "../lib/escape";
+import { countIn, readMessage, textNodes, type MessageRow } from "../lib/messageText";
+import type { Message } from "../lib/store";
 import { IconArrowUp, IconClose, IconSearch } from "./Icons";
 
+type Hit = { el: HTMLElement; node: Text; offset: number; end: Text; endOffset: number };
+type Row = MessageRow & { text?: ReturnType<typeof readMessage> };
+type Count = { row: MessageRow; times: number; drawn: boolean };
+
 function messageMatch(el: HTMLElement, term: string) {
-  const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT, {
-    acceptNode: (node) =>
-      node.parentElement?.closest("button, time[data-message-time], .katex-mathml, .sr-only") ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT,
-  });
-  const nodes: Text[] = [];
-  let raw = "";
-  for (let node = walker.nextNode(); node; node = walker.nextNode()) {
-    nodes.push(node as Text);
-    raw += node.nodeValue ?? "";
-  }
+  const { nodes, raw } = textNodes(el);
   const { low: text, at: place } = foldPlaces(raw);
-  const found: { el: HTMLElement; node: Text; offset: number; end: Text; endOffset: number }[] = [];
+  const found: Hit[] = [];
   let node = 0;
   let before = 0;
   for (let from = text.indexOf(term); from >= 0; from = text.indexOf(term, from + term.length)) {
@@ -30,11 +27,15 @@ function messageMatch(el: HTMLElement, term: string) {
   return found;
 }
 
-function FindBar({ label, query, setQuery, count, index, empty, move, onClose }: {
+const shown = ["role", "content", "quote", "peer", "sentTo", "attachments", "pictures", "resume", "failed"] as const;
+const sameRow = (a: MessageRow, b: MessageRow) => a.failed === b.failed && a.live === b.live && (a.m === b.m || shown.every(key => a.m[key] === b.m[key]));
+
+function FindBar({ label, query, setQuery, count, more, index, empty, move, onClose }: {
   label: string;
   query: string;
   setQuery: (query: string) => void;
   count: number;
+  more?: boolean;
   index: number;
   empty: boolean;
   move: (by: number) => void;
@@ -60,7 +61,7 @@ function FindBar({ label, query, setQuery, count, index, empty, move, onClose }:
           move(event.shiftKey ? -1 : 1);
         }}
         className="min-w-0 flex-1 bg-transparent outline-none" />
-      <span role="status" className="shrink-0 text-[0.8125rem] tabular-nums text-[var(--txt-dim)]">{count ? `${index + 1} / ${count}` : empty && "No matches"}</span>
+      <span role="status" className="shrink-0 text-[0.8125rem] tabular-nums text-[var(--txt-dim)]">{count ? `${index + 1} / ${count}${more ? "+" : ""}` : empty && "No matches"}</span>
       <div onMouseDown={event => event.preventDefault()} className="flex shrink-0 [&_button]:grid [&_button]:h-7 [&_button]:w-7 [&_button]:place-items-center [&_button]:rounded-lg [&_button:enabled:hover]:bg-[var(--panel-2)] [&_button:disabled]:opacity-40">
         <button aria-label="Previous match" disabled={!count} onClick={() => move(-1)}><IconArrowUp /></button>
         <button aria-label="Next match" disabled={!count} onClick={() => move(1)}><span className="rotate-180"><IconArrowUp /></span></button>
@@ -70,10 +71,16 @@ function FindBar({ label, query, setQuery, count, index, empty, move, onClose }:
   );
 }
 
-export default function FindInChat({ container, onSearch, onJump, onClose, initial = "" }: {
+export default function FindInChat({ container, items, last, base, start, end, onSearch, onShow, onJump, onClose, initial = "" }: {
   initial?: string;
   container: RefObject<HTMLDivElement>;
-  onSearch: (term: string) => void;
+  items: { kind: string; m?: Message; i?: number; index?: number }[];
+  last: number;
+  base?: string | null;
+  start: number;
+  end?: number;
+  onSearch: () => void;
+  onShow: (at: number) => void;
   onJump: () => void;
   onClose: () => void;
 }) {
@@ -81,60 +88,165 @@ export default function FindInChat({ container, onSearch, onJump, onClose, initi
   const [term, setTerm] = useState("");
   const wanted = fold(query).trim();
   const search = () => {
-    if (wanted) onSearch(wanted);
+    if (wanted) onSearch();
     setTerm(wanted);
-    setIndex(0);
   };
   useEffect(() => {
     if (wanted === term) return;
     const timer = setTimeout(search, wanted && query !== initial ? 150 : 0);
     return () => clearTimeout(timer);
   }, [wanted, term]);
-  const [matches, setMatches] = useState<ReturnType<typeof messageMatch>>([]);
-  const [index, setIndex] = useState(0);
-  const [jump, setJump] = useState(0);
+  const rows = useMemo(() => {
+    const failed = new Set(items.map(item => item.kind === "failed" ? item.index : undefined));
+    return items.flatMap((item, at): Row[] => item.m && !item.m.handoff
+      ? [{ m: item.m, i: item.i!, at, live: item.i === last, failed: !!item.m.failed && !failed.has(item.i) }] : []);
+  }, [items, last]);
+  const latest = useRef({ rows, term, base, start, end, onShow });
+  latest.current = { rows, term, base, start, end, onShow };
+  const texts = useRef<Row[]>([]);
+  const counts = useRef<Count[]>([]);
+  const drawn = useRef(new Map<number, Hit[]>());
+  const place = useRef({ row: -1, nth: 0 });
+  const steps = useRef(0);
+  const run = useRef(0);
+  const later = useRef(() => {});
+  const timer = useRef<ReturnType<typeof setTimeout>>();
+  const jump = useRef(0);
   const jumped = useRef(0);
-  const count = matches.length;
-  const hit = matches[index];
-  const move = (by: number) => {
-    if (wanted !== term) search();
-    else if (count) {
-      setIndex((i) => (i + by + count) % count);
-      setJump((n) => n + 1);
+  const [, redraw] = useReducer((n: number) => n + 1, 0);
+
+  const next = (by: number) => {
+    const { row, nth } = place.current;
+    const list = counts.current;
+    if (nth + by >= 0 && nth + by < (list[row]?.times ?? 0)) return { row, nth: nth + by };
+    const find = (from: number) => {
+      for (let i = from; i >= 0 && i < list.length; i += by) if (list[i].times) return { row: i, nth: by > 0 ? 0 : list[i].times - 1 };
+    };
+    return find(by > 0 ? row + 1 : Math.min(row, list.length) - 1) ??
+      (list.length >= latest.current.rows.length ? find(by > 0 ? 0 : list.length - 1) : undefined);
+  };
+  const show = () => {
+    const { rows, start, end, onShow } = latest.current;
+    const at = rows[place.current.row]?.at;
+    if (at !== undefined && jumped.current !== jump.current && (at < start || at >= (end ?? Infinity))) onShow(at);
+  };
+  const go = () => {
+    while (steps.current) {
+      const by = Math.sign(steps.current);
+      const to = next(by);
+      if (!to) return;
+      place.current = to;
+      steps.current -= by;
+      if (steps.current) continue;
+      jump.current++;
+      show();
+      redraw();
     }
+  };
+  const settle = () => {
+    go();
+    const { row, nth } = place.current;
+    const times = counts.current[row]?.times ?? 0;
+    if (steps.current || nth < times) return;
+    place.current = times ? { row, nth: times - 1 } : next(1) ?? { row: -1, nth: 0 };
+    show();
+  };
+  const scan = async (settled: boolean) => {
+    const mine = ++run.current;
+    const { rows, term, base } = latest.current;
+    const list = counts.current;
+    list.length = Math.min(list.length, rows.length);
+    let until = performance.now() + 10;
+    let tell = 0;
+    for (let i = 0; i < rows.length; i++) {
+      const row = rows[i];
+      const hits = drawn.current.get(i);
+      const known = list[i];
+      const same = known && sameRow(known.row, row);
+      if (hits && settled) list[i] = { row, times: hits.length, drawn: true };
+      else if (!same || (!hits && known.drawn)) {
+        let text = texts.current[i];
+        if (!text || !sameRow(text, row)) texts.current[i] = text = { ...row };
+        const times = text.text || mayShow(row.m, term) ? await countIn(await (text.text ??= readMessage(row, base)), term) : 0;
+        if (mine !== run.current) return;
+        list[i] = { row, times, drawn: false };
+      }
+      if (steps.current && list[i].times) go();
+      if (mine !== run.current) return;
+      if (performance.now() < until) continue;
+      if (performance.now() > tell) {
+        tell = performance.now() + 200;
+        redraw();
+      }
+      await new Promise(done => setTimeout(done));
+      if (mine !== run.current) return;
+      until = performance.now() + 10;
+    }
+    settle();
+    redraw();
+  };
+  const look = (settled = true) => {
+    const root = container.current;
+    const { rows, term } = latest.current;
+    drawn.current = new Map();
+    if (!root || !term) return redraw();
+    const places = new Map(rows.map((row, i) => [String(row.i), i]));
+    for (const el of root.querySelectorAll<HTMLElement>("[data-chat-message]")) {
+      const at = places.get(el.dataset.index!);
+      if (at !== undefined) drawn.current.set(at, messageMatch(el, term));
+    }
+    redraw();
+    void scan(settled);
+  };
+  const move = (by: number) => {
+    if (wanted !== term) return search();
+    if (!count && counts.current.length >= rows.length) return;
+    steps.current = by < 0 && place.current.row < 0 ? by : steps.current + by;
+    go();
   };
   useLayoutEffect(() => {
     const root = container.current;
     if (!root) return;
-    const find = () => {
-      const next = term ? Array.from(root.querySelectorAll<HTMLElement>("[data-chat-message]"))
-        .flatMap(el => messageMatch(el, term)) : [];
-      setMatches((old) => next.length || old.length ? next : old);
-      setIndex((i) => Math.min(i, Math.max(0, next.length - 1)));
-    };
-    find();
-    setJump((n) => n + 1);
+    counts.current = [];
+    place.current = { row: -1, nth: 0 };
+    steps.current = 1;
+    look();
     if (!term) return;
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    const observer = new MutationObserver(() => {
-      timer ??= setTimeout(() => {
-        timer = undefined;
-        find();
+    later.current = () => {
+      timer.current ??= setTimeout(() => {
+        timer.current = undefined;
+        look();
       }, 500);
-    });
+    };
+    const observer = new MutationObserver(later.current);
     observer.observe(root, { childList: true, subtree: true, characterData: true });
     return () => {
       observer.disconnect();
-      clearTimeout(timer);
+      clearTimeout(timer.current);
+      timer.current = undefined;
+      later.current = () => {};
+      run.current++;
     };
   }, [container, term]);
+  useLayoutEffect(() => {
+    if (!term) return;
+    clearTimeout(timer.current);
+    timer.current = undefined;
+    look(false);
+    later.current();
+  }, [start, end]);
+  useLayoutEffect(() => later.current(), [rows]);
+  const count = counts.current.reduce((sum, { times }) => sum + times, 0);
+  const index = counts.current.slice(0, Math.max(0, place.current.row)).reduce((sum, { times }) => sum + times, place.current.nth);
+  const hits = drawn.current.get(place.current.row);
+  const hit = hits?.length === counts.current[place.current.row]?.times ? hits?.[place.current.nth] : undefined;
   useLayoutEffect(() => {
     const root = container.current;
     const highlights = window.CSS?.highlights;
     const parent = hit?.node.parentElement;
     if (!root || !parent || !root.contains(parent)) return;
-    const jumping = jumped.current !== jump;
-    jumped.current = jump;
+    const jumping = jumped.current !== jump.current;
+    jumped.current = jump.current;
     if (jumping) {
       for (let el: HTMLElement | null = parent; el && el !== root; el = el.parentElement) {
         if (el instanceof HTMLDetailsElement) el.open = true;
@@ -157,6 +269,6 @@ export default function FindInChat({ container, onSearch, onJump, onClose, initi
       highlights?.delete("chat-find");
       hit.el.classList.remove("chat-match");
     };
-  }, [container, hit?.node, hit?.offset, hit?.end, hit?.endOffset, jump]);
-  return <FindBar label="Find in chat" query={query} setQuery={setQuery} count={wanted ? count : 0} index={index} empty={!!wanted && wanted === term} move={move} onClose={onClose} />;
+  }, [container, hit?.node, hit?.offset, hit?.end, hit?.endOffset, jump.current]);
+  return <FindBar label="Find in chat" query={query} setQuery={setQuery} count={wanted ? count : 0} more={counts.current.length < rows.length} index={index} empty={!!wanted && wanted === term && counts.current.length >= rows.length} move={move} onClose={onClose} />;
 }

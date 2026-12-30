@@ -2,7 +2,7 @@ import { flushSync } from "react-dom";
 import Companion from "./components/Companion";
 import { reconcileReplay } from "./lib/reconcileReplay";
 import { helpUrl } from "./lib/release";
-import { findTerm, mayShow, messageSnippet, missingWords } from "./lib/chatSearch";
+import { findTerm, messageSnippet, missingWords } from "./lib/chatSearch";
 import { liveLabel } from "./lib/activity";
 import { lostResult, stepsOf, withOutput, withThought, type Step } from "./lib/steps";
 import ToolSteps from "./components/ToolSteps";
@@ -1159,10 +1159,11 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     scrollPositions.current.delete(draftKey);
     setHistoryPage({ chat: draftKey, start: latestStart });
   };
-  const searchHistory = (term: string) => {
-    const at = renderItems.findIndex(item => item.kind === "msg" && mayShow(item.m, term));
-    showHistory(at < 0 || at > historyStart ? historyStart : Math.max(0, at - historyPageSize), undefined);
-    setHistoryPage(page => page ?? { chat: draftKey, start: historyStart });
+  const showFound = (at: number) => {
+    const around = historyPageSize / 2;
+    const end = at + around;
+    if (end < renderItems.length) atBottomRef.current = false;
+    setHistoryPage({ chat: draftKey, start: Math.max(0, at - around), end: end < renderItems.length ? end : undefined });
   };
   const nearby = (index?: string) => {
     const at = renderItems.findIndex(item => item.kind === "msg" && String(item.i) === index);
@@ -5696,7 +5697,10 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
             : { behavior: "deny", message: "Denied from paired device." })}
           onClose={() => setSharing(undefined)} />}
         {hideSidebar && <UndoNotice floating low={finding && view === "chat"} notice={undo.notice} onClose={undo.clear} />}
-        {finding && active && view === "chat" && <FindInChat key={findSeed.current?.text ?? ""} initial={findSeed.current?.text} container={scrollRef} onSearch={searchHistory} onJump={() => { const el = scrollRef.current; if (el) atBottomRef.current = el.scrollHeight - el.clientHeight - el.scrollTop < 1; }} onClose={closeFind} />}
+        {finding && active && view === "chat" && <FindInChat key={findSeed.current?.text ?? ""} initial={findSeed.current?.text} container={scrollRef}
+          items={renderItems} last={activeStreaming ? active.messages.length - 1 : -1} base={active.folder} start={historyStart} end={historyEnd} onShow={showFound}
+          onSearch={() => setHistoryPage(page => page ?? { chat: draftKey, start: historyStart, end: historyEnd })}
+          onJump={() => { const el = scrollRef.current; if (el) atBottomRef.current = historyEnd === undefined && el.scrollHeight - el.clientHeight - el.scrollTop < 1; }} onClose={closeFind} />}
         <div
           ref={scrollRef}
           onWheel={(e) => {

@@ -17,17 +17,29 @@ interface Item {
   path: string;
 }
 
-export default function MediaStrip({ text, pictures = [], base, onPreview }: { text: string; pictures?: string[]; base?: string | null; onPreview: (src: string) => void }) {
+const mediaKey = (text: string, pictures: string[] = []) => [...pictures, ...mediaPaths(text)].join("\n");
+
+async function readMedia(key: string, base?: string | null) {
+  const found = await Promise.all(key.split("\n").map((path) => invoke<Item | null>("media_allow", { path, base: base ?? null }).catch(() => null)));
+  const seen = new Set<string>();
+  return found.filter((x): x is Item => !!x && !seen.has(x.path) && !!seen.add(x.path));
+}
+
+const caption = (path: string) => path.split(/[\\/]/).pop();
+
+export function mediaCaptions(text: string, pictures?: string[], base?: string | null) {
+  const key = mediaKey(text, pictures);
+  return key ? readMedia(key, base).then(items => items.map(item => caption(item.path)).join("")) : "";
+}
+
+export default function MediaStrip({ text, pictures, base, onPreview }: { text: string; pictures?: string[]; base?: string | null; onPreview: (src: string) => void }) {
   const [items, setItems] = useState<Item[]>([]);
-  const key = [...pictures, ...mediaPaths(text)].join("\n");
+  const key = mediaKey(text, pictures);
   useEffect(() => {
     let gone = false;
-    const paths = key ? key.split("\n") : [];
-    if (!paths.length) return setItems([]);
-    void Promise.all(paths.map((path) => invoke<Item | null>("media_allow", { path, base: base ?? null }).catch(() => null))).then((r) => {
-      if (gone) return;
-      const seen = new Set<string>();
-      setItems(r.filter((x): x is Item => !!x && !seen.has(x.path) && !!seen.add(x.path)));
+    if (!key) return setItems([]);
+    void readMedia(key, base).then((found) => {
+      if (!gone) setItems(found);
     });
     return () => {
       gone = true;
@@ -38,7 +50,7 @@ export default function MediaStrip({ text, pictures = [], base, onPreview }: { t
     <div className="mt-2 flex flex-wrap gap-2">
       {items.map((it) => {
         const src = convertFileSrc(it.path);
-        const name = it.path.split(/[\\/]/).pop();
+        const name = caption(it.path);
         return (
           <figure key={it.path} className={`relative overflow-hidden rounded-lg border border-[var(--bd-soft)] bg-[var(--panel)] ${it.kind === "image" ? "max-w-[min(100%,322px)]" : "max-w-[min(100%,422px)]"}`}>
             {it.kind === "image" ? (

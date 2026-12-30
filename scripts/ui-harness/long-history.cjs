@@ -140,6 +140,7 @@ const assert = require("node:assert/strict");
     await page.keyboard.press("ControlOrMeta+f");
     await find.fill("Inspect file number 0");
     await page.locator(".chat-match").waitFor();
+    assert.ok(await rows.count() <= 160);
     await find.press("Escape");
     await page.getByText("Inspect file number 0", { exact: true }).waitFor();
     await page.getByRole("button", { name: "Scroll to bottom" }).click();

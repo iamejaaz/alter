@@ -52,6 +52,9 @@ function nameLink(link: HTMLAnchorElement) {
   else link.title = link.title ? `${link.title}\n${url}` : url;
 }
 
+const languageOf = (code: Element) => code.className.match(/language-(\S+)/)?.[1] ?? "";
+const languageLabel = (language: string) => language.replace(/^plaintext$/, "");
+const hasMath = /\$|\\[([]/;
 let drawMath: typeof import("../lib/math").drawMath | undefined;
 const loadMath = async () => { ({ drawMath } = await import("../lib/math")); };
 
@@ -63,6 +66,40 @@ function measureLater(read: () => () => void) {
   requestAnimationFrame(() => measures.splice(0).map(run => run()).forEach(write => write()));
 }
 
+function blockHtml(raw: string, links: string, tail: boolean) {
+  const key = links + raw;
+  const cached = parsed.get(key);
+  if (cached !== undefined) return cached;
+  const lexer = new marked.Lexer();
+  Object.assign(lexer.tokens.links, JSON.parse(links));
+  const tokens = lexer.lex(raw);
+  marked.walkTokens(tokens, token => { if (token.type === "link") token.href = fileLink(token.href) ?? token.href; });
+  const body = DOMPurify.sanitize(marked.parser(tokens), {
+    USE_PROFILES: { html: true },
+    FORBID_TAGS: ["style", "form", "button", "input", "select", "textarea", "dialog", "base", "link", "meta", "map", "area", "video", "audio"],
+    FORBID_ATTR: ["style", "autofocus", "contenteditable", "popover", "tabindex", "usemap", "srcset", "background"],
+    ALLOW_DATA_ATTR: false,
+    RETURN_DOM: true,
+  }) as HTMLElement;
+  for (const block of body.children) if (block instanceof HTMLElement) block.dir = "auto";
+  body.querySelectorAll<HTMLElement>("pre, code").forEach(code => { code.dir = "ltr"; });
+  body.querySelectorAll("img").forEach(linkImage);
+  body.querySelectorAll<HTMLAnchorElement>("a[href]").forEach(nameLink);
+  body.querySelectorAll<HTMLElement>("code").forEach(code => {
+    const file = !code.closest("pre, a") && namedFile(code.textContent ?? "");
+    if (!file) return;
+    code.classList.add("file-ref");
+    code.setAttribute("role", "link");
+    code.tabIndex = 0;
+    code.title = `Open ${refLabel(file)}`;
+  });
+  const clean = body.innerHTML;
+  if (tail) return clean;
+  if (parsed.size >= 4000) parsed.delete(parsed.keys().next().value!);
+  parsed.set(key, clean);
+  return clean;
+}
+
 function Block({ raw, links, heading, tail, onGrow }: { raw: string; links: string; heading: boolean; tail: boolean; onGrow?: () => void }) {
   const ref = useRef<HTMLDivElement>(null);
   const expanded = useRef<Set<number>>(new Set());
@@ -70,39 +107,7 @@ function Block({ raw, links, heading, tail, onGrow }: { raw: string; links: stri
   const tableOffsets = useRef<number[]>([]);
   const folds = useRef<Map<number, boolean>>(new Map());
 
-  const html = useMemo(() => {
-    const key = links + raw;
-    const cached = parsed.get(key);
-    if (cached !== undefined) return cached;
-    const lexer = new marked.Lexer();
-    Object.assign(lexer.tokens.links, JSON.parse(links));
-    const tokens = lexer.lex(raw);
-    marked.walkTokens(tokens, token => { if (token.type === "link") token.href = fileLink(token.href) ?? token.href; });
-    const body = DOMPurify.sanitize(marked.parser(tokens), {
-      USE_PROFILES: { html: true },
-      FORBID_TAGS: ["style", "form", "button", "input", "select", "textarea", "dialog", "base", "link", "meta", "map", "area", "video", "audio"],
-      FORBID_ATTR: ["style", "autofocus", "contenteditable", "popover", "tabindex", "usemap", "srcset", "background"],
-      ALLOW_DATA_ATTR: false,
-      RETURN_DOM: true,
-    }) as HTMLElement;
-    for (const block of body.children) if (block instanceof HTMLElement) block.dir = "auto";
-    body.querySelectorAll<HTMLElement>("pre, code").forEach(code => { code.dir = "ltr"; });
-    body.querySelectorAll("img").forEach(linkImage);
-    body.querySelectorAll<HTMLAnchorElement>("a[href]").forEach(nameLink);
-    body.querySelectorAll<HTMLElement>("code").forEach(code => {
-      const file = !code.closest("pre, a") && namedFile(code.textContent ?? "");
-      if (!file) return;
-      code.classList.add("file-ref");
-      code.setAttribute("role", "link");
-      code.tabIndex = 0;
-      code.title = `Open ${refLabel(file)}`;
-    });
-    const clean = body.innerHTML;
-    if (tail) return clean;
-    if (parsed.size >= 4000) parsed.delete(parsed.keys().next().value!);
-    parsed.set(key, clean);
-    return clean;
-  }, [raw, links, tail]);
+  const html = useMemo(() => blockHtml(raw, links, tail), [raw, links, tail]);
 
   useLayoutEffect(() => {
     const root = ref.current;
@@ -143,7 +148,7 @@ function Block({ raw, links, heading, tail, onGrow }: { raw: string; links: stri
   useLayoutEffect(() => {
     const root = ref.current;
     if (!root) return;
-    if (!/\$|\\[([]/.test(raw)) return;
+    if (!hasMath.test(raw)) return;
     if (drawMath) return drawMath(root);
     let current = true;
     void loadMath().then(() => {
@@ -160,7 +165,7 @@ function Block({ raw, links, heading, tail, onGrow }: { raw: string; links: stri
     root.querySelectorAll("pre code").forEach((block, idx) => {
       const el = block as HTMLElement;
       if (el.dataset.highlighted) return;
-      const given = el.className.match(/language-(\S+)/)?.[1] ?? "";
+      const given = languageOf(el);
       if (given) hljs.highlightElement(el);
       else el.classList.add("hljs");
       const pre = el.parentElement;
@@ -170,7 +175,7 @@ function Block({ raw, links, heading, tail, onGrow }: { raw: string; links: stri
       const head = document.createElement("div");
       head.className = "flex select-none items-center justify-between px-3 pt-1.5 text-xs text-[var(--txt-faint)]";
       const lang = document.createElement("span");
-      lang.textContent = given.replace(/^plaintext$/, "");
+      lang.textContent = languageLabel(given);
       const btn = document.createElement("button");
       btn.className = "copy-code flex h-6 w-6 items-center justify-center rounded-md hover:bg-[var(--panel-2)] hover:text-[var(--txt)]";
       setupCopyIcon(btn, "Copy code", () => el.innerText);
@@ -214,6 +219,42 @@ const opening = /<details[\s>]/gi;
 const closing = /<\/details\s*>/gi;
 const detailsCount = (raw: string, tag: RegExp) => raw.replace(/<!--[\s\S]*?-->/g, "").match(tag)?.length ?? 0;
 
+function joinBlocks({ tokens, links }: Lexed) {
+  const blocks: { raw: string; heading: boolean }[] = [];
+  let depth = 0;
+  for (const token of tokens) {
+    if (depth) blocks[blocks.length - 1].raw += token.raw;
+    else if (token.type !== "space" && token.type !== "def") blocks.push({ raw: token.raw, heading: token.type === "heading" });
+    else continue;
+    if (token.type === "html" || (depth && token.type !== "code")) depth = Math.max(0, depth + detailsCount(token.raw, opening) - detailsCount(token.raw, closing));
+  }
+  return { blocks, links: JSON.stringify(links) };
+}
+
+export function markdownBody(text: string): HTMLElement | Promise<HTMLElement> {
+  const { blocks, links } = joinBlocks(lexBlocks(text));
+  const quiet = document.implementation.createHTMLDocument("");
+  const body = quiet.createElement("div");
+  const math: HTMLElement[] = [];
+  for (const { raw } of blocks) {
+    const block = quiet.createElement("div");
+    block.innerHTML = blockHtml(raw, links, true);
+    if (hasMath.test(raw)) math.push(block);
+    body.append(block);
+  }
+  const labelled = new Set<HTMLElement>();
+  for (const code of body.querySelectorAll("pre code")) {
+    const pre = code.parentElement!;
+    if (!labelled.has(pre)) pre.before(languageLabel(languageOf(code)));
+    labelled.add(pre);
+  }
+  const draw = () => {
+    math.forEach(block => drawMath?.(block));
+    return body;
+  };
+  return math.length && !drawMath ? loadMath().then(draw, draw) : draw();
+}
+
 function Markdown({ text: latest, live, onGrow }: { text: string; live?: boolean; onGrow?: () => void }) {
   const drawn = useRef(latest);
   const due = useRef(0);
@@ -224,16 +265,7 @@ function Markdown({ text: latest, live, onGrow }: { text: string; live?: boolean
   const { blocks, links } = useMemo(() => {
     const next = lexBlocks(text, lexed.current);
     lexed.current = live ? next : undefined;
-    const { tokens, links } = next;
-    const blocks: { raw: string; heading: boolean }[] = [];
-    let depth = 0;
-    for (const token of tokens) {
-      if (depth) blocks[blocks.length - 1].raw += token.raw;
-      else if (token.type !== "space" && token.type !== "def") blocks.push({ raw: token.raw, heading: token.type === "heading" });
-      else continue;
-      if (token.type === "html" || (depth && token.type !== "code")) depth = Math.max(0, depth + detailsCount(token.raw, opening) - detailsCount(token.raw, closing));
-    }
-    return { blocks, links: JSON.stringify(links) };
+    return joinBlocks(next);
   }, [text]);
   useLayoutEffect(() => {
     if (!live) return;
