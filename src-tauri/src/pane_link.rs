@@ -2,7 +2,7 @@ use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc::{channel, Receiver, Sender};
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use serde_json::{json, Value};
 use tungstenite::stream::MaybeTlsStream;
@@ -140,7 +140,12 @@ fn run(
 ) {
     let mut next = 0u64;
     let mut waiting: HashMap<u64, Reply> = HashMap::new();
+    let mut unanswered: Option<(Instant, Value)> = None;
     while alive.load(Ordering::Relaxed) {
+        if let Some((_, open)) = unanswered.take_if(|(since, _)| since.elapsed() > Duration::from_secs(1)) {
+            question.lock().unwrap_or_else(|e| e.into_inner()).open = Some(open.clone());
+            (frame.lock().unwrap_or_else(|e| e.into_inner()))(open);
+        }
         for (mut message, reply) in queue.try_iter() {
             next += 1;
             message["id"] = json!(next);
@@ -172,11 +177,13 @@ fn run(
             let open = json!({"kind": asked["type"], "message": short(&asked["message"]), "text": short(&asked["defaultPrompt"]), "url": short(&asked["url"])});
             waiting.clear();
             if crate::browser::driven(target) {
+                unanswered = Some((Instant::now(), open));
                 continue;
             }
             question.lock().unwrap_or_else(|e| e.into_inner()).open = Some(open.clone());
             (frame.lock().unwrap_or_else(|e| e.into_inner()))(open);
         } else if message["method"] == "Page.javascriptDialogClosed" {
+            unanswered = None;
             let mut question = question.lock().unwrap_or_else(|e| e.into_inner());
             question.open = None;
             if question.left {
