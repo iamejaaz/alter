@@ -325,7 +325,6 @@ export default function Sidebar({
     const isProject = s.folder !== undefined;
     const last = s.items.reduce((at, c, i) => c.id === activeId || c.id === editingId || c.id === wanted.current ? i : at, -1);
     const count = Math.max(drawn.current.get(s.key) ?? rowsAtOnce, last + 1);
-    drawn.current.set(s.key, count);
     return (
       <div key={s.key}>
         <GroupHeader
@@ -367,6 +366,7 @@ export default function Sidebar({
     if (!activeId || hidden) return;
     if (revealed.current !== activeId) {
       revealed.current = activeId;
+      wanted.current = undefined;
       const key = chatSections.find((s) => s.items.some((c) => c.id === activeId))?.key;
       if (key && isFolded(key)) toggleGroup(key);
     }
@@ -727,7 +727,11 @@ export default function Sidebar({
         />
       </div>
 
-      <nav ref={navRef} aria-label="Chats" className="flex-1 overflow-y-scroll pl-2 pb-4">
+      <nav ref={navRef} aria-label="Chats" className="flex-1 overflow-y-scroll pl-2 pb-4" onScroll={(e) => {
+        if (!drawn.current.size || e.currentTarget.scrollTop >= e.currentTarget.clientHeight) return;
+        drawn.current.clear();
+        redraw();
+      }}>
         {sections.filter((s) => s.key === "pinned").map(renderSection)}
         {routineRows.length > 0 && (
           <div>
