@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import { composing } from "../lib/escape";
 import { isShortcut, shortcutHint } from "../lib/shortcuts";
 import { ToolAsk } from "../lib/api";
@@ -175,15 +175,24 @@ function ruleScope(ask: ToolAsk, rule: Record<string, unknown>): string {
   return [...(starts.length ? [`commands that start with ${starts.join(" or ")}`] : []), ...others].join(", and ");
 }
 
-const primary = "min-h-8 rounded-md border border-transparent bg-[var(--txt)] px-2.5 py-1 text-[0.8125rem] font-medium text-[var(--bg)] disabled:opacity-50";
-const plain = "min-h-8 rounded-md border border-[var(--bd)] px-2.5 py-1 text-[0.8125rem] text-[var(--txt)] hover:bg-[var(--panel-2)]";
+const primary = "min-h-8 rounded-md border border-transparent bg-[var(--txt)] px-2.5 py-1 text-[0.8125rem] font-medium text-[var(--bg)] disabled:opacity-50 aria-disabled:opacity-50";
+const plain = "min-h-8 rounded-md border border-[var(--bd)] px-2.5 py-1 text-[0.8125rem] text-[var(--txt)] hover:bg-[var(--panel-2)] aria-disabled:opacity-50";
 
-let allowedAt = 0;
+const ALLOW_PAUSE = 400;
+let paused = false;
+const pauseWatchers = new Set<() => void>();
+const watchPause = (changed: () => void) => (pauseWatchers.add(changed), () => { pauseWatchers.delete(changed); });
+function setPaused(on: boolean) {
+  paused = on;
+  pauseWatchers.forEach((changed) => changed());
+}
 
 function Permission({ ask, first, onAnswer }: { ask: ToolAsk; first: boolean; onAnswer: (a: Answer) => void }) {
+  const waiting = useSyncExternalStore(watchPause, () => paused);
   const allow = (more?: Answer) => {
-    if (Date.now() - allowedAt < 800) return;
-    allowedAt = Date.now();
+    if (waiting) return;
+    setPaused(true);
+    setTimeout(setPaused, ALLOW_PAUSE, false);
     onAnswer({ behavior: "allow", updatedInput: ask.input, ...more });
   };
   const d = describe(ask);
@@ -294,7 +303,7 @@ function Permission({ ask, first, onAnswer }: { ask: ToolAsk; first: boolean; on
             <button className={plain} onClick={() => setChanges(undefined)}>Back</button>
           </>
         ) : <>
-        <button className={primary} title={hint("allow")} onClick={() => allow()}>
+        <button className={primary} aria-disabled={waiting} title={hint("allow")} onClick={() => allow()}>
           {plan ? "Start" : "Allow once"}
         </button>
         {plan && <button className={plain} onClick={() => setChanges("")}>Ask for changes</button>}
@@ -302,6 +311,7 @@ function Permission({ ask, first, onAnswer }: { ask: ToolAsk; first: boolean; on
           <button
             key={k}
             className={plain}
+            aria-disabled={waiting}
             title={ask.engine === "codex" && s.type === "setMode" ? "Stops asking for edits inside this folder" : "Stops asking for this in this chat"}
             onClick={() => allow({ updatedPermissions: [{ ...s, destination: "session" }] })}
           >
