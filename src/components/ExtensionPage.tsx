@@ -6,7 +6,7 @@ import Row, { action, cancelAction } from "./SettingsRow";
 import SelectField from "./SelectField";
 
 const link = "text-[var(--txt)] underline";
-const main = "shrink-0 rounded-lg bg-[var(--txt)] px-3 py-1.5 text-sm font-medium text-[var(--bg)] hover:opacity-80 disabled:opacity-40";
+const main = "shrink-0 rounded-lg bg-[var(--txt)] px-3 py-1.5 text-sm font-medium text-[var(--bg)] hover:opacity-80 aria-disabled:opacity-40";
 const mac = /Mac/.test(navigator.platform);
 const windows = /Win/.test(navigator.platform);
 const page = "chrome://extensions";
@@ -22,13 +22,17 @@ const pictures = {
   code: <><rect x="4" y="16" width="108" height="88" rx="8" /><rect x="128" y="16" width="108" height="88" rx="8" />{words(16, 34, "Alter")}{words(140, 34, "Browser")}{words(38, 58, "••• •••")}{words(162, 58, "••• •••")}<rect x="62" y="78" width="40" height="16" rx="5" fill="currentColor" fillOpacity=".3" /><rect x="178" y="78" width="48" height="16" rx="5" fill="currentColor" fillOpacity=".3" />{words(71, 89, "Allow")}{words(184, 89, "Connect")}</>,
 };
 
-function Step({ at, title, picture, help, helpTitle = "It does not work", actions, children }: { at: number; title: string; picture: keyof typeof pictures; help: ReactNode; helpTitle?: string; actions?: ReactNode; children: ReactNode }) {
+function StepTitle({ at, children }: { at: number; children: ReactNode }) {
   const heading = useRef<HTMLHeadingElement>(null);
   useEffect(() => { if (!document.querySelector("[aria-modal=true]")) heading.current?.focus({ preventScroll: true }); }, [at]);
+  return <h2 ref={heading} tabIndex={-1} className="text-base font-semibold text-[var(--txt)] outline-none">{children}</h2>;
+}
+
+function Step({ at, title, picture, help, helpTitle = "It does not work", actions, children }: { at: number; title: string; picture: keyof typeof pictures; help: ReactNode; helpTitle?: string; actions?: ReactNode; children: ReactNode }) {
   return (
     <section aria-label="Set up steps" className="rounded-xl border border-[var(--bd)] p-5 text-[0.8125rem] leading-snug text-[var(--txt-dim)]">
-      <p>Step {at} of 4</p>
-      <h2 ref={heading} tabIndex={-1} className="mt-1 text-base font-semibold text-[var(--txt)] outline-none">{title}</h2>
+      <p className="mb-1">Step {at} of 4</p>
+      <StepTitle at={at}>{title}</StepTitle>
       <div className="mt-1.5">{children}</div>
       <svg aria-hidden="true" viewBox="0 0 240 120" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" className="my-4 block w-full max-w-sm rounded-lg bg-[var(--panel)] p-3">{pictures[picture]}</svg>
       {actions && <div className="flex flex-wrap items-center gap-2">{actions}</div>}
@@ -66,7 +70,14 @@ export default function ExtensionPage({ state }: { state: ExtensionState }) {
   useEffect(() => { if (done) change({ step: 5, name }); }, [done]);
   const at = done ? 5 : step > 0 && step < 5 && stage ? 4 : step;
   const edge = name === "Edge";
+  const setUp = useRef<HTMLButtonElement>(null);
+  const last = useRef(at);
+  useEffect(() => {
+    if (!at && last.current) setUp.current?.focus();
+    last.current = at;
+  }, [at]);
   const openPage = async () => {
+    if (working) return;
     setWorking(true);
     setError("");
     try {
@@ -110,18 +121,18 @@ export default function ExtensionPage({ state }: { state: ExtensionState }) {
           control={!!browsers?.length && (
             <div className="flex items-center gap-2">
               {browsers.length > 1 && <SelectField title="Browser to set up" className="w-32" value={browser} options={browsers.map(b => ({ value: b.id, label: b.name }))} onChange={next => change({ browser: next })} />}
-              <button type="button" onClick={() => { setShown(false); change({ step: 1, name, folder: "", before: state.browsers }); }} className={action}>{browsers.length > 1 ? "Set up" : `Set up ${name}`}</button>
+              <button ref={setUp} type="button" onClick={() => { setShown(false); change({ step: 1, name, folder: "", before: state.browsers }); }} className={action}>{browsers.length > 1 ? "Set up" : `Set up ${name}`}</button>
             </div>
           )}
         />
       )}
       {at > 0 && <div className="py-4">
         {at === 1 && (
-          <Step at={1} title={`Open the extensions page in ${name}`} picture="open"
+          <Step key={folder ? "opened" : "closed"} at={1} title={`Open the extensions page in ${name}`} picture="open"
             help={mac ? <>Click the address bar at the top of {name}, paste this address and press Return.{address}</> : <>If {name} did not open, open it yourself. Then paste the address in its address bar.</>}
             actions={folder
-              ? <><button type="button" className={main} onClick={() => change({ step: 2 })}>I see the Extensions page</button><button type="button" disabled={working} className={cancelAction} onClick={() => void openPage()}>Open it again</button>{back}</>
-              : <><button type="button" disabled={working} className={main} onClick={() => void openPage()}>{working ? "Opening…" : `Open ${name}`}</button>{back}</>}
+              ? <><button type="button" className={main} onClick={() => change({ step: 2 })}>I see the Extensions page</button><button type="button" aria-disabled={working} className={cancelAction} onClick={() => void openPage()}>Open it again</button>{back}</>
+              : <><button type="button" aria-disabled={working} className={main} onClick={() => void openPage()}>{working ? "Opening…" : `Open ${name}`}</button>{back}</>}
           >
             {!folder ? <>Click {strong(`Open ${name}`)}. Then come back to this window.</>
               : mac ? <>{name} is open. Do you see a page called {strong("Extensions")} there? Then click the button below.</>
@@ -166,7 +177,7 @@ export default function ExtensionPage({ state }: { state: ExtensionState }) {
         )}
         {at === 5 && (
           <section aria-label="Set up steps" className="rounded-xl border border-[var(--bd)] p-5 text-[0.8125rem] leading-snug text-[var(--txt-dim)]">
-            <h2 className="text-base font-semibold text-[var(--txt)]">{name} is connected</h2>
+            <StepTitle at={5}>{name} is connected</StepTitle>
             <p role="status" className="mt-1.5">Click the puzzle button at the top right of {name}. Click the pin next to {strong("Alter")} to keep it in the toolbar. Click {strong("Alter")} to open it beside a page.</p>
             <button type="button" className={`${main} mt-4`} onClick={() => change({ step: 0, folder: "" })}>Done</button>
           </section>
