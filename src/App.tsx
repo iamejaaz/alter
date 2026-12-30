@@ -1735,12 +1735,14 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
   const draftsKey = "alter.drafts";
   const commentsKey = "alter.draftComments";
   const choicesKey = "alter.draftChoices";
+  const quotesKey = "alter.draftQuotes";
   const draftSave = useRef<ReturnType<typeof setTimeout>>();
   const saveDrafts = () => {
     clearTimeout(draftSave.current);
     const saved: Record<string, string> = {};
     const comments: Record<string, Attachment[]> = {};
     const choices: Record<string, DraftChoice> = {};
+    const quotes: Record<string, string> = {};
     const all = Object.entries<Draft & { editAt?: typeof editAt }>({ ...draftsRef.current, [draftKeyRef.current]: { ...liveDraftRef.current, choice: draftChoice.current } })
       .filter(([id]) => id.startsWith("new:") || convsRef.current.some(c => c.id === id) || storage.unreadChats().has(id));
     for (const [id, draft] of all) {
@@ -1748,10 +1750,13 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
       const notes = (draft.editAt?.original ?? draft).attachments.filter(a => a.comment !== undefined);
       if (text.trim()) saved[id] = text;
       if (notes.length) comments[id] = notes;
+      const quoted = (draft.editAt?.original ?? draft).quote;
+      if (quoted) quotes[id] = quoted;
       if (id.startsWith("new:") && draft.choice && hasContent(draft)) choices[id] = draft.choice;
     }
     try { localStorage.setItem(choicesKey, JSON.stringify(choices)); } catch {}
     try { localStorage.setItem(commentsKey, JSON.stringify(comments)); } catch {}
+    try { localStorage.setItem(quotesKey, JSON.stringify(quotes)); } catch {}
     try { localStorage.setItem(draftsKey, JSON.stringify(saved)); } catch {}
     saveDraftFiles(all.map(([id, draft]) => [id, (draft.editAt?.original ?? draft).attachments]));
   };
@@ -1766,7 +1771,8 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
       const comments = JSON.parse(localStorage.getItem(commentsKey) ?? "{}");
       const files = loadDraftFiles();
       const choices: Record<string, DraftChoice> = JSON.parse(localStorage.getItem(choicesKey) ?? "{}");
-      for (const id of new Set([...Object.keys(restored), ...Object.keys(comments), ...Object.keys(files)])) {
+      const quotes: Record<string, string> = JSON.parse(localStorage.getItem(quotesKey) ?? "{}");
+      for (const id of new Set([...Object.keys(restored), ...Object.keys(comments), ...Object.keys(files), ...Object.keys(quotes)])) {
         const text = typeof restored[id] === "string" ? restored[id] : "";
         const notes: Attachment[] = Array.isArray(comments[id]) ? comments[id].filter((a: Attachment) => typeof a?.comment === "string" && typeof a.text === "string") : [];
         const attachments = [...notes, ...files[id]?.files ?? []];
@@ -1777,18 +1783,20 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
           if (id.startsWith("new:")) setInfo(note);
           else setConvInfo(id, note);
         }
-        if (!text && !attachments.length) continue;
+        const quote = typeof quotes[id] === "string" ? quotes[id] : null;
+        if (!text && !attachments.length && !quote) continue;
         if (id === draftKey) {
           setInput(text);
           setAttachments(attachments);
+          setQuote(quote);
           savedChoice.current = choices[id];
-        } else draftsRef.current[id] = { input: text, attachments, quote: null, choice: choices[id] };
+        } else draftsRef.current[id] = { input: text, attachments, quote, choice: choices[id] };
       }
     } catch {}
     window.addEventListener("pagehide", saveDrafts);
     return () => window.removeEventListener("pagehide", saveDrafts);
   }, []);
-  useEffect(() => { queueDraftSave(); }, [inputRevision, attachments, draftKey, conversations.length, settings.activeConnectionId, settings.model, settings.effort, draftSpeed]);
+  useEffect(() => { queueDraftSave(); }, [inputRevision, attachments, quote, draftKey, conversations.length, settings.activeConnectionId, settings.model, settings.effort, draftSpeed]);
   const setAside = () => {
     if (editAt) return { problem: "Send or cancel the edit first." };
     if (readingFiles) return { problem: "Wait until the attachments are read." };
