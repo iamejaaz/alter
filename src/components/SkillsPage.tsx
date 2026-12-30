@@ -87,6 +87,7 @@ export default function SkillsPage({ active, skills, onChange, onBack, onPlugins
     return fresh.length;
   };
 
+  const tooBig = (raw: string) => raw.length > 30_000 && raw.endsWith("\n[truncated]");
   const scanClaudeCode = async () => {
     setNote(null);
     setScanning(true);
@@ -94,16 +95,22 @@ export default function SkillsPage({ active, skills, onChange, onBack, onPlugins
       const dir = await join(await homeDir(), ".claude", "skills");
       const entries = await invoke<string[]>("list_dir", { path: dir });
       const out: Found[] = [];
+      const big: string[] = [];
       for (const e of entries.filter((x) => x.endsWith("/")).sort()) {
         const folder = e.slice(0, -1);
         try {
           const raw = await invoke<string>("read_file", { path: await join(dir, folder, "SKILL.md") });
+          if (tooBig(raw)) {
+            big.push(folder);
+            continue;
+          }
           const skill = withFolder(parseSkillFile(raw, folder), await join(dir, folder));
           const taken = out.some((f) => slugify(f.name) === slugify(skill.name));
           out.push(taken ? { ...skill, name: `${skill.name} (${folder})` } : skill);
         } catch {}
       }
       setFound(out);
+      if (big.length) setNote(`Too large to import (over 100 KB): ${big.join(", ")}.`);
       setPicked(out.filter((f) => !has(f.name)).map((f) => f.name));
     } catch {
       setNote("No Claude Code skills folder was found on this computer.");
@@ -116,6 +123,7 @@ export default function SkillsPage({ active, skills, onChange, onBack, onPlugins
     if (typeof path !== "string") return;
     try {
       const raw = await invoke<string>("read_file", { path });
+      if (tooBig(raw)) return setNote("That file is over 100 KB, which is too large for a skill. Shorten it, then import it again.");
       const parts = path.split(/[\\/]/);
       const base = parts[parts.length - 1].replace(/\.[^.]+$/, "");
       const named = /^skill$/i.test(base);
