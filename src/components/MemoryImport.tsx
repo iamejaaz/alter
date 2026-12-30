@@ -24,7 +24,7 @@ const MAX_LEN = 400;
 
 const newBlock = /^\s*(?:[-*•+]\s|[-*_=]{3,}$|\d+[.)]\s|#+\s|[>|]|```|~~~|\[[^\]]*\]\s*[-:])|^[^\s:][^:]{0,39}:$/;
 
-const innerHeading = /^[^\s:\p{Ll}][^:]{0,39}:$/u;
+const innerHeading = /^[^\s:\p{Ll}][^:]{0,39}:\**$/u;
 
 function joinWrapped(lines: string[], bullet: RegExp) {
   const width = Math.max(40, ...lines.map((line) => line.trimEnd().length));
