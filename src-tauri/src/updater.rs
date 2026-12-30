@@ -252,7 +252,7 @@ pub fn start(app: AppHandle) {
         std::thread::sleep(Duration::from_secs(20));
         let ready = READY.lock().unwrap_or_else(|e| e.into_inner()).clone();
         if let Some((head, path)) = ready {
-            if !restart_blocked(&app) && (crate::window::closed() || WANTED.load(Ordering::SeqCst)) {
+            if !restart_blocked(&app) && !crate::remote::linked() && ((crate::window::closed() && !crate::remote::on()) || WANTED.load(Ordering::SeqCst)) {
                 swap(&app, &path, &head);
             }
         }

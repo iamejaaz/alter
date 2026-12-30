@@ -47,6 +47,7 @@ export interface Message {
   skillText?: string;
   mode?: "ask";
   page?: SentPage;
+  req?: string;
   autoFixPr?: string;
   goal?: boolean;
   tool_calls?: ToolCall[];
@@ -83,9 +84,9 @@ export interface Conversation {
     "claudeSessionId" | "claudeAlterProfile" | "codexThreadId" | "codexAlterProfile">;
   taskSnapshot?: { runId: string; tasks: import("./api").AgentRun[]; cleared?: [string, string][] };
   bridge?: { room: string; other: string };
-  followUps?: { id: string; runId: string; text: string; quote?: string; createdAt: number; uncertain?: boolean; from?: "panel"; page?: SentPage }[];
+  followUps?: { id: string; runId: string; text: string; quote?: string; createdAt: number; uncertain?: boolean; from?: "panel" | "phone"; req?: string; page?: SentPage }[];
   queueHeld?: "limit" | "stopped";
-  queue?: { autoFixPr?: string; goal?: boolean; after?: boolean; at?: number; text: string; quote?: string; expand?: boolean; display?: string; attachments?: Attachment[]; mode?: "ask"; from?: "panel"; page?: SentPage }[];
+  queue?: { autoFixPr?: string; goal?: boolean; after?: boolean; at?: number; text: string; quote?: string; expand?: boolean; display?: string; attachments?: Attachment[]; mode?: "ask"; from?: "panel" | "phone"; req?: string; page?: SentPage }[];
   panel?: true;
   plugin?: true;
   id: string;
@@ -269,6 +270,7 @@ export interface Settings {
   activity?: "open" | "hidden";
   userBrowser?: boolean;
   notificationSound?: boolean;
+  phoneAsk?: boolean;
   dictationWords?: string;
   dictationLanguage?: string;
   connectors?: Connector[];

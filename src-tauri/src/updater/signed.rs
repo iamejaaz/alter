@@ -147,12 +147,16 @@ fn install(app: &AppHandle, quitting: bool, force: bool) -> bool {
         return false;
     }
     let terminal = !quitting && crate::project_terminal::any_busy();
-    if !can_install(enabled(), manual, terminal || busy(app), visible, force) {
+    let wait = !quitting && crate::remote::on();
+    let running = terminal || busy(app) || (!quitting && crate::remote::linked());
+    if !can_install(enabled() && !wait, manual, running, visible, force) {
         if !quitting {
             let (phase, note) = if manual && terminal {
                 ("ready", "A program is still running in a terminal. Alter will restart after it ends.")
             } else if manual {
                 ("ready", "Alter will restart after active work finishes.")
+            } else if wait {
+                ("idle", "Remote control is on, so Alter waits. Click Update or quit Alter to install it.")
             } else if enabled() {
                 (
                     "idle",

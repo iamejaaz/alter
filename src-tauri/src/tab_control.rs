@@ -1009,7 +1009,7 @@ mod tests {
     }
 
     fn panel(chat: &str) {
-        panel_chat::panel_known(vec![chat.into()]);
+        panel_chat::panel_known(vec![chat.into()], None);
     }
 
     fn look(chat: &'static str, tool: &'static str, input: Value, site: &str) -> SiteAnswer {

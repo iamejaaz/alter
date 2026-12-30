@@ -94,28 +94,33 @@ export const plainText = (text: string) =>
   text.replace(/\r\n/g, "\n").replace(/(?![\n\t ])[\p{C}\p{Z}\p{Default_Ignorable_Code_Point}\u2800]/gu, c => `\\u{${c.codePointAt(0)!.toString(16).toUpperCase()}}`);
 
 const valueText = (value: unknown) => typeof value === "string" ? value : JSON.stringify(value, null, 2) ?? "";
-const fields = (input: Record<string, unknown>, shown: string[] = []) => Object.entries(input)
-  .filter(([key, value]) => value != null && !shown.includes(key))
+const fields = (input: Record<string, unknown>, shown: string[] = [], strict = false) => Object.entries(input)
+  .filter(([key, value]) => (strict ? value !== undefined : value != null) && !shown.includes(key))
   .map(([key, value]) => {
     const text = valueText(value);
     return text.includes("\n") ? `${key}:\n${text.replace(/^/gm, "  ")}` : `${key}: ${text}`;
   }).join("\n");
 
-function changeText(ask: ToolAsk): string {
+function changeText(ask: ToolAsk, strict = false): string {
   const { input, places } = ask;
+  const list = (shown: string[]) => fields(input, shown, strict);
   const linked = (path: string) => places?.[path] ? `\nThrough a link to ${places[path]}` : "";
-  if (Array.isArray(input.changes)) return fileChanges(ask).map(c =>
-    `${c.path}${c.to ? `\nMoves to ${c.to}` : ""}${linked(c.to || c.path)}${c.kind === "add" ? "\nNew file" : c.kind === "delete" ? "\nDeleted" : ""}\n${c.diff}`).join("\n\n");
-  const named = str(input.file_path) || str(input.notebook_path) || str(input.path);
-  if (!named) return "";
-  const path = named + linked(named);
+  if (Array.isArray(input.changes)) return fileChanges(ask).map(c => {
+    const { path, kind, diff, to, ...rest } = c;
+    const more = strict && fields({ ...rest, ...(!["add", "delete", "update"].includes(kind) && { kind }) }, [], true);
+    return `${valueText(path)}${to ? `\nMoves to ${valueText(to)}` : ""}${linked(to || path)}${kind === "add" ? "\nNew file" : kind === "delete" ? "\nDeleted" : ""}${more ? `\n${more}` : ""}\n${valueText(diff)}`;
+  }).concat(strict ? list(["changes"]) || [] : []).join("\n\n");
+  const at = ["file_path", "notebook_path", "path"].find(key => str(input[key]));
+  if (!at) return "";
+  const path = str(input[at]) + linked(str(input[at]));
+  const paths = (usual: string[]) => strict ? [at] : usual;
   const has = (key: string) => typeof input[key] === "string";
   if (has("old_string") && has("new_string")) {
-    const rest = fields(input, ["file_path", "path", "old_string", "new_string"]);
+    const rest = list([...paths(["file_path", "path"]), "old_string", "new_string"]);
     return [path, `Old text:\n${input.old_string}`, `New text:\n${input.new_string}`, ...(rest ? [rest] : [])].join("\n\n");
   }
-  if (has("content")) return [path, str(input.content), fields(input, ["file_path", "path", "content"])].filter(Boolean).join("\n\n");
-  const rest = fields(input, ["file_path", "notebook_path", "path"]);
+  if (has("content")) return [path, str(input.content), list([...paths(["file_path", "path"]), "content"])].filter(Boolean).join("\n\n");
+  const rest = list(paths(["file_path", "notebook_path", "path"]));
   return rest && `${path}\n\n${rest}`;
 }
 
@@ -123,44 +128,47 @@ const withNames = (input: Record<string, unknown>, names: ToolAsk["names"]) => O
   .map(([key, value]) => [key, /^(?:from_|to_)?ref$/.test(key) && names?.[String(value)] ? `${value} (${names[String(value)]})` : value]));
 
 const STEP_NOTES: Record<string, string> = { clear: "Replaces the text that is there", submit: "Presses Enter after it" };
-function stepText(input: Record<string, unknown>, names: ToolAsk["names"]): string {
+function stepText(input: Record<string, unknown>, names: ToolAsk["names"], strict = false): string {
   const target = names?.[String(input.ref)]?.replace(/\s+/g, " ").replace(/^(?:textbox|searchbox) /, "field ");
   const plain = Object.keys(input).filter(key => key === "ref" ? !!target : key === "tab" ? typeof input.tab === "number" : key in STEP_NOTES && typeof input[key] === "boolean");
   const notes = Object.keys(STEP_NOTES).filter(key => input[key] === true).map(key => STEP_NOTES[key]);
-  return [target, fields(withNames(input, names), plain), ...notes].filter(Boolean).join("\n");
+  return [target, fields(withNames(input, names), plain, strict), ...notes].filter(Boolean).join("\n");
 }
 
-function detailOf(ask: ToolAsk, kind: CardKind, folder?: string | null): string {
+export function detailOf(ask: ToolAsk, kind: CardKind, folder?: string | null, strict = false): string {
   const input = withNames(ask.input, ask.names);
   const join = (...parts: (string | undefined)[]) => parts.filter(Boolean).join("\n\n");
-  const main = (key: string) => str(input[key]) && join(str(input[key]), fields(input, [key]));
+  const list = (shown: string[] = []) => fields(input, shown, strict);
+  const main = (key: string) => str(input[key]) && join(str(input[key]), list([key]));
   const caption = kind === "step" || kind === "script" || kind === "upload" ? describe(ask).caption : undefined;
   if (kind === "command") {
     const command = str(input.command);
     const where = ask.folder || str(input.cwd) || (ask.engine === "local" && ask.description?.replace(/^in /, "")) || folder;
-    const purpose = str(input.description).replace(/\s+/g, " ").trim();
-    return command && join(command, where ? `In folder ${where}` : undefined, purpose, fields(input, ["command", "cwd", ...(purpose ? ["description"] : [])]));
+    const purpose = strict ? "" : str(input.description).replace(/\s+/g, " ").trim();
+    const other = strict && input.cwd !== undefined && input.cwd !== where;
+    const note = purpose || (strict && typeof input.description === "string") ? ["description"] : [];
+    return command && join(command, where ? `In folder ${where}` : undefined, purpose, list(["command", ...(other ? [] : ["cwd"]), ...note]));
   }
-  if (kind === "change") return changeText(ask);
+  if (kind === "change") return changeText(ask, strict);
   if (kind === "script") return str(input.code) && join(main("code"), caption);
   if (kind === "upload") {
     const paths = Array.isArray(input.paths) ? input.paths : [];
-    return paths.length && paths.every(p => typeof p === "string") ? join(paths.join("\n"), fields(input, ["paths"]), caption) : "";
+    return paths.length && paths.every(p => typeof p === "string") ? join(paths.join("\n"), list(["paths"]), caption) : "";
   }
   if (kind === "step" && ask.tool === "mcp__tabs__batch") {
     const actions = Array.isArray(input.actions) ? input.actions as { tool?: unknown; args?: unknown }[] : [];
     if (!actions.length || !actions.every(a => a && typeof a.tool === "string")) return "";
     return join(actions.map(({ tool, ...rest }, i) => {
       const { args, ...more } = rest;
-      const text = stepText({ ...(args && typeof args === "object" ? args : args === undefined ? {} : { args }), ...more }, ask.names);
+      const text = stepText({ ...(args && typeof args === "object" ? args : args === undefined ? {} : { args }), ...more }, ask.names, strict);
       return `${i + 1}. ${tool}${text ? `\n${text.replace(/^/gm, "   ")}` : ""}`;
-    }).join("\n"), stepText({ ...ask.input, actions: undefined }, ask.names), caption);
+    }).join("\n"), stepText({ ...ask.input, actions: undefined }, ask.names, strict), caption);
   }
   if (kind === "web") {
     const key = ["url", "query"].find(k => str(input[k]));
-    return key ? main(key) : fields(input);
+    return key ? main(key) : list();
   }
-  return join(kind === "step" ? stepText(ask.input, ask.names) : fields(input), caption);
+  return join(kind === "step" ? stepText(ask.input, ask.names, strict) : list(), caption);
 }
 
 export function cardOf(ask: ToolAsk, id = ask.id, folder?: string | null): PanelCard {
@@ -191,10 +199,10 @@ const STEP_WORDS: Record<string, string> = {
   click: "Clicking", type: "Typing", "press key": "Pressing keys", "set value": "Filling in a field", drag: "Dragging", scroll: "Scrolling", "scroll to": "Scrolling",
   "tab open": "Opening a page", navigate: "Going to a page", "tabs list": "Looking at the tabs", wait: "Waiting for the page", batch: "Doing several steps",
 };
-const stepWords = (text: string) => text.replace(/^(Failed · )?Your browser: (.+)$/, (whole, failed = "", tool) => STEP_WORDS[tool] ? failed + STEP_WORDS[tool] : whole);
+export const stepWords = (text: string) => text.replace(/^(Failed · )?Your browser: (.+)$/, (whole, failed = "", tool) => STEP_WORDS[tool] ? failed + STEP_WORDS[tool] : whole);
 
-const spoken = (m: Message) => (m.role === "user" || m.role === "assistant") && !!m.content && !m.hidden && !m.summary && !m.peer && !m.peerPrompt && !m.handoff;
-const withoutNotes = (text: string) => text.replace(/<memory>[\s\S]*?(?:<\/memory>|$)/g, "").trimEnd();
+export const spoken = (m: Message) => (m.role === "user" || m.role === "assistant") && !!m.content && !m.hidden && !m.summary && !m.peer && !m.peerPrompt && !m.handoff;
+export const withoutNotes = (text: string) => text.replace(/<memory>[\s\S]*?(?:<\/memory>|$)/g, "").trimEnd();
 function withoutJson(text: string) {
   const at = ("\n" + text).lastIndexOf("\n```json");
   const after = at < 0 ? -1 : text.indexOf("\n```", at + 7);

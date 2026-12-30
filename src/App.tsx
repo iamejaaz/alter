@@ -1,5 +1,4 @@
 import { flushSync } from "react-dom";
-import Companion from "./components/Companion";
 import { reconcileReplay } from "./lib/reconcileReplay";
 import { helpUrl } from "./lib/release";
 import { findTerm, messageSnippet, missingWords } from "./lib/chatSearch";
@@ -401,6 +400,9 @@ import { isUnreachable, unreachable } from "./lib/unreachable";
 import { fenced } from "./lib/fenced";
 import type { Reach } from "./lib/panelChat";
 import type { Panel, PanelApp, PanelInbox } from "./lib/panelRequests";
+import type { Phone, PhoneApp } from "./lib/phoneRequests";
+import { onPhone } from "./lib/onPhone";
+import RemoteLine from "./components/RemoteLine";
 import { describeToolCall, executeTool, lacksScripts, pickFolder, refusalOf, setSharedBrowser, setUserBrowser, toolsFor } from "./lib/tools";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
@@ -708,7 +710,6 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
   const [signInFailed, setSignInFailed] = useState<{ chat: string; text: string }>();
   const [updatingAgent, setUpdatingAgent] = useState(false);
   const work = useWorkPanels();
-  const [sharing, setSharing] = useState<string>();
   const answered = useRef(new WeakSet<ToolAsk>());
   function respondOnce(cid: string, ask: ToolAsk, response: Record<string, unknown>) {
     if (!asks[cid]?.includes(ask) || answered.current.has(ask)) return false;
@@ -745,6 +746,24 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
   const loadPanel = async () => {
     const { createPanel } = await import("./lib/panelRequests");
     return panelRef.current ??= createPanel(() => panelApp.current);
+  };
+  const phoneRef = useRef<Phone | undefined>(undefined);
+  const loadPhone = async () => {
+    const { createPhone } = await import("./lib/phoneRequests");
+    return phoneRef.current ??= createPhone(() => phoneApp.current);
+  };
+  const touchedAt = useRef(0);
+  useEffect(() => {
+    const touched = () => { touchedAt.current = Date.now(); };
+    const events = ["keydown", "pointerdown", "pointermove", "wheel"];
+    events.forEach(name => window.addEventListener(name, touched, { capture: true, passive: true }));
+    return () => events.forEach(name => window.removeEventListener(name, touched, { capture: true }));
+  }, []);
+  const tellPhone = (chat: string, kind: "ask" | "run") => {
+    const conv = convsRef.current.find(c => c.id === chat);
+    if (!conv || conv.muted || !onPhone(conv)) return;
+    const here = chat === activeIdRef.current && document.hasFocus() && Date.now() - touchedAt.current < 60_000;
+    void invoke("phone_notice", { chat, kind, here }).catch(() => {});
   };
   const shownInPanel = (cid: string, ask?: ToolAsk) => !!panelRef.current?.watches(cid) && (!ask || panelRef.current.fits(cid, ask));
   const inView = (cid: string) => cid === activeIdRef.current && !settingsOpen.current && document.hasFocus();
@@ -862,7 +881,6 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
   };
   const [artifact, setArtifact] = useState<ArtifactType | null>(null);
   const selectedRoutine = routines.find((r) => r.id === runsRoutineId);
-  const shared = sharing && conversations.find(c => c.id === sharing);
   const active = conversations.find((c) => c.id === activeId) ?? null;
   const tasks = active?.taskSnapshot?.tasks ?? [];
   const clearTasks = (items: AgentRun[]) => {
@@ -927,12 +945,6 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
   const hideSidebar = sidebarHidden || compactSplit;
   const paneDismissed = useRef(false);
   const browserUsed = useRef(0);
-  const closeSharing = useRef<(() => void) | null>(null);
-  const sharingNow = useRef(false);
-  const followChat = (id: string) => {
-    if (shared && shared.id !== id && sharingNow.current) return undo.show({ text: `Already sharing ${shared.title}. Stop sharing it first.` });
-    setSharing(id);
-  };
   const closeBrowserPane = () => {
     paneDismissed.current = true;
     setBrowserPane(false);
@@ -1597,7 +1609,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     storage.saveSkills(skills);
   }, [skills]);
   const bridgeRounds = useRef(new Map<string, BridgeRound>());
-  const sendRef = useRef<(opts: { text: string; autoFixPr?: string; goal?: boolean; display?: string; retry?: boolean; quote?: string; historyOverride?: Message[]; targetConvId?: string; title?: string; hidden?: boolean; woken?: WokenClaude; attachments?: Attachment[]; mode?: "ask"; from?: "panel"; page?: SentPage; forceNew?: boolean; chatId?: string; place?: Place; routineId?: string; background?: boolean }) => unknown>(() => {});
+  const sendRef = useRef<(opts: { text: string; autoFixPr?: string; goal?: boolean; display?: string; retry?: boolean; quote?: string; historyOverride?: Message[]; targetConvId?: string; title?: string; hidden?: boolean; woken?: WokenClaude; attachments?: Attachment[]; mode?: "ask"; from?: "panel" | "phone"; req?: string; page?: SentPage; forceNew?: boolean; chatId?: string; place?: Place; routineId?: string; background?: boolean }) => unknown>(() => {});
   // Inbound text from a paired session lands in the chat paired with it, or in
   // a new chat titled after it. Delivery receipts update the sent message's tick.
   useEffect(() => {
@@ -1632,7 +1644,6 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
         if (preview) setPreview(null);
         else if (showPalette) setShowPalette(false);
         else if (view === "settings") closeSettings();
-        else if (closeSharing.current && view === "chat") closeSharing.current();
         else if (artifact) setArtifact(null);
         else if (runsRoutineId) setRunsRoutineId(null);
         else if (browserPane && view === "chat") {
@@ -2166,7 +2177,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
   const followUp = async (chat: string, text: string, item: NonNullable<Conversation["queue"]>[number]) => {
     const run = liveRuns.current[chat];
     const followUpId = newId();
-    const message = { id: followUpId, runId: run.id, text: item.display ?? item.text, quote: item.quote, createdAt: Date.now(), from: item.from, page: item.page };
+    const message = { id: followUpId, runId: run.id, text: item.display ?? item.text, quote: item.quote, createdAt: Date.now(), from: item.from, req: item.req, page: item.page };
     updateConversation(chat, c => ({ ...c, followUps: [...(c.followUps ?? []), message] }));
     try {
       const sent = await invoke<boolean>(run.provider + "_follow_up", { convId: chat, runId: run.id, text, followUpId });
@@ -2207,7 +2218,8 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     hidden?: boolean;
     onPeerReply?: (reply: Message) => void;
     mode?: "ask";
-    from?: "panel";
+    from?: "panel" | "phone";
+    req?: string;
     page?: SentPage;
     attachments?: Attachment[];
     display?: string; // what the bubble shows when `text` carries extra context (e.g. a skill)
@@ -2277,7 +2289,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     }
     const goalChat = opts?.forceNew ? undefined : convsRef.current.find(c => c.id === (opts?.targetConvId ?? activeId));
     const openGoal = goalOf(goalChat, isCodexUrl(settings.baseUrl));
-    let goalAsk = skill || opts?.from === "panel" || opts?.reattach || opts?.onPeerReply || opts?.hidden || goalChat?.peer || !isLocalAgentUrl(settings.baseUrl) ? undefined : parseGoal(typed);
+    let goalAsk = skill || opts?.from || opts?.reattach || opts?.onPeerReply || opts?.hidden || goalChat?.peer || !isLocalAgentUrl(settings.baseUrl) ? undefined : parseGoal(typed);
     if (goalAsk) {
       const say = (text: string) => goalChat ? setConvInfo(goalChat.id, text) : setInfo(text);
       const done = (text: string) => {
@@ -2309,7 +2321,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     } else if (openGoal?.status === "open" && isCodexUrl(settings.baseUrl) && (opts?.goal || opts?.resumed?.goal) && !goalProblem({ action: "resume" }, settings.mode, side)) goalAsk = { action: "resume" };
     const display = skill ? raw : opts?.display;
     const shown = display ?? typed;
-    const queued = { text: skill ? raw : typed, quote: q ?? undefined, expand: !!skill || undefined, display: opts?.display, at: Date.now(), from: opts?.from, page: opts?.page };
+    const queued = { text: skill ? raw : typed, quote: q ?? undefined, expand: !!skill || undefined, display: opts?.display, at: Date.now(), from: opts?.from, req: opts?.req, page: opts?.page };
     const atts = opts?.attachments ?? (opts?.text !== undefined ? [] : attachments);
     if (!typed && atts.length === 0) return;
     const titleText = (goalAsk?.action === "set" ? goalAsk.text : shown) || atts[0]?.name || "";
@@ -2591,7 +2603,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     const restore = opts?.reattach && destination?.activeRun;
     const byRoutine = restore ? !!restore.routine : !!opts?.routineId || (!!(opts?.resumed || woken) && !!destination?.routineId);
     const autoFixPr = opts?.autoFixPr ?? (opts?.resumed || opts?.text === RESUME_TEXT ? destination?.messages.filter(m => m.role === "user" && !m.hidden).pop()?.autoFixPr : undefined);
-    const userMsg: Message = restore && destination ? destination.messages[restore.start] : { role: "user", createdAt: Date.now(), content: shown, skillText: skill ? typed : undefined, prompt: !skill && display !== undefined && typed !== shown ? typed : undefined, mode: opts?.mode, autoFixPr, goal: opts?.goal || opts?.resumed?.goal || undefined, resume: opts?.resumed, attachments: atts.length ? atts : undefined, quote: q ?? undefined, page: opts?.page, hidden: opts?.hidden, woke: !!woken || undefined, peerPrompt: !!opts?.onPeerReply || undefined };
+    const userMsg: Message = restore && destination ? destination.messages[restore.start] : { role: "user", createdAt: Date.now(), content: shown, skillText: skill ? typed : undefined, prompt: !skill && display !== undefined && typed !== shown ? typed : undefined, mode: opts?.mode, autoFixPr, goal: opts?.goal || opts?.resumed?.goal || undefined, resume: opts?.resumed, attachments: atts.length ? atts : undefined, quote: q ?? undefined, page: opts?.page, req: opts?.req, hidden: opts?.hidden, woke: !!woken || undefined, peerPrompt: !!opts?.onPeerReply || undefined };
     const putBack = cut !== null && editAt?.putBack ? editAt.undo?.from : undefined;
     let priorMessages = opts?.historyOverride ?? (conversations.find((c) => c.id === convId)?.messages ?? []).slice(0, cut ?? undefined);
     const redo = !!opts?.redo || (!!destination?.replaced && (!!restore || opts?.text === RESUME_TEXT));
@@ -3033,6 +3045,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
             if (withdrawn.has(ask.id) || abortsRef.current[convId!] !== controller) return;
             const shown = ask;
             setAsks((a) => ({ ...a, [convId!]: [...(a[convId!] ?? []), shown] }));
+            tellPhone(convId!, "ask");
             callUser(ask.questions ? "Has a question for you." : "Needs your permission to continue.", ask);
         };
         const writeDelta = (partial: string) => {
@@ -3314,7 +3327,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
         if (steers.length) {
           steers.forEach(q => delivered.add(q));
           wrote = Math.max(wrote, ...steers.map(q => q.at ?? 0));
-          const added = steers.map((q): Message => ({ role: "user", followUpId: newId(), createdAt: Date.now(), content: q.text, quote: q.quote, attachments: q.attachments, page: q.page }));
+          const added = steers.map((q): Message => ({ role: "user", followUpId: newId(), createdAt: Date.now(), content: q.text, quote: q.quote, attachments: q.attachments, page: q.page, req: q.req }));
           const read = buildHistory(added, useTools);
           payload.push(...read);
           asked.push(...read);
@@ -3460,6 +3473,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
             const ask = panel ? { ...asked, ...site } : await withSite(convId!, asked, folder);
             if (streamController.signal.aborted) return;
             setAsks((a) => ({ ...a, [convId!]: [...(a[convId!] ?? []), ask] }));
+            tellPhone(convId!, "ask");
             if (seen(convId!, ask)) return;
             updateConversation(convId!, (c) => ({ ...c, unread: true }));
             const conv = convsRef.current.find((c) => c.id === convId);
@@ -3503,6 +3517,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
             const opts = Array.isArray(args.options) ? (args.options as unknown[]).map(String).filter(Boolean) : [];
             output = unattended ? "No one is here to answer. Use your best judgment and say what you assumed." : side ? "A side question cannot ask back. Answer from what you know." : await localQuestion(String(args.question ?? ""), opts, (ask) => {
               setAsks((a) => ({ ...a, [convId!]: [...(a[convId!] ?? []), ask] }));
+              tellPhone(convId!, "ask");
               if (seen(convId!, ask)) return;
               updateConversation(convId!, (c) => ({ ...c, unread: true }));
               const conv = convsRef.current.find((c) => c.id === convId);
@@ -4717,6 +4732,26 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
       else if (convsRef.current.some(c => c.id === id)) openChat(id);
     },
   };
+  const phoneApp = useRef<PhoneApp>(null!);
+  phoneApp.current = {
+    ...panelApp.current,
+    mode: chat => settingsFor(chat.id).mode ?? "auto",
+    modeName: mode => modeLabels[mode],
+    askFirst: !!settings.phoneAsk,
+    project: chat => {
+      const project = sidebarProject(chat, projects);
+      return project ? projectLabel(project, projects) : baseName(chat.folder ?? "");
+    },
+    projects: projects.map(p => ({ id: p.id, name: projectLabel(p, projects), folder: p.folder })),
+  };
+  const phoneReady = useRef<Promise<unknown>>(undefined);
+  const askPhone = async () => {
+    phoneReady.current ??= invoke("panel_known", { chats: convsRef.current.filter(onPhone).map(c => c.id), who: "phone" }).catch(() => { phoneReady.current = undefined; });
+    await phoneReady.current;
+    const inbox = await invoke<PanelInbox>("panel_take", { who: "phone" }).catch(() => null);
+    if (!inbox?.requests?.length && !inbox?.watched?.length && !phoneRef.current) return;
+    (await loadPhone()).take(inbox);
+  };
   const panelKnown = useRef<Promise<unknown>>(undefined);
   const askPanel = async () => {
     panelKnown.current ??= invoke("panel_known", { chats: convsRef.current.filter(c => c.panel).map(c => c.id) }).catch(() => { panelKnown.current = undefined; });
@@ -4727,14 +4762,24 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
   };
   const panelTakes = useRef<Promise<unknown>>(Promise.resolve());
   const takePanel = useRef(() => panelTakes.current = panelTakes.current.then(askPanel).catch(() => {}));
+  const phoneTakes = useRef<Promise<unknown>>(Promise.resolve());
+  const takePhone = useRef(() => phoneTakes.current = phoneTakes.current.then(askPhone).catch(() => {}));
   useEffect(() => {
     void takePanel.current();
-    const stops: (() => void)[] = [onLiveText(() => panelRef.current?.typed())];
+    void takePhone.current();
+    const stops: (() => void)[] = [onLiveText(() => {
+      panelRef.current?.typed();
+      phoneRef.current?.typed();
+    })];
     let gone = false;
     void listen("alter://panel-chat", () => void takePanel.current()).then(stop => gone ? stop() : stops.push(stop)).catch(() => {});
+    void listen("alter://phone-chat", () => void takePhone.current()).then(stop => gone ? stop() : stops.push(stop)).catch(() => {});
     return () => { gone = true; stops.forEach(stop => stop()); };
   }, []);
   useEffect(() => panelRef.current?.changed(), [conversations, asks, jobs, streamingIds, convErrors, convInfos, connections, recovering]);
+  useEffect(() => phoneRef.current?.changed(), [conversations, asks, jobs, streamingIds, convErrors, convInfos, connections, recovering, settings.mode, settings.phoneAsk]);
+  const phoneAsks = conversations.filter(c => onPhone(c) && !c.muted && asks[c.id]?.length).map(c => c.id).join(" ");
+  useEffect(() => { void invoke("phone_asks", { chats: phoneAsks ? phoneAsks.split(" ") : [] }).catch(() => {}); }, [phoneAsks]);
   const panelAsks = conversations.reduce((n, c) => c.panel ? n + (asks[c.id]?.length ?? 0) : n, 0);
   useEffect(() => { void invoke("panel_asks", { count: panelAsks }).catch(() => {}); }, [panelAsks]);
 
@@ -5085,6 +5130,8 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     const failed = outcome === "failed" || outcome === "limited" ? outcome : undefined;
     if (byRoutine && run && outcome !== "stopped" && run.failed !== failed) setRoutines(prev => prev.map(r => r.id === run.id ? { ...r, failed } : r));
     if (byRoutine && failed && run?.failed === failed && run.schedule?.kind === "interval") return;
+    const fromPhone = !!conv?.messages.filter(m => m.role === "user" && !m.hidden).pop()?.req;
+    if (!run && outcome !== "stopped" && (fromPhone || ms >= 20000)) tellPhone(cid, "run");
     if (viewing || home?.muted || (run ? run.schedule?.kind === "interval" && outcome === "finished" : ms < 20000)) return;
     const mins = Math.round(ms / 60000);
     if (outcome === "stopped") return;
@@ -5477,6 +5524,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     ...(view === "chat" ? [{ id: "dictate", label: "Dictate", hint: shortcutHint("dictate"), section: "Actions", run: () => micToggleRef.current?.() }] : []),
     ...(view === "chat" && !severalBlocked && available.length ? [{ id: "several", label: "Send to several models…", section: "Actions", run: openSeveral }] : []),
     { id: "settings", label: "Open settings", hint: shortcutHint("settings"), section: "Actions", run: () => openSettings() },
+    ...(IS_MAC ? [{ id: "remote", label: "Use Alter on your phone…", section: "Actions", run: () => openSettings("remote") }] : []),
     { id: "sidebar", label: view === "settings" ? "Back to workspace" : hideSidebar ? "Show sidebar" : "Hide sidebar", hint: shortcutHint("sidebar"), section: "Actions", run: toggleSidebar },
     { id: "extension", label: "Browser extension", section: "Actions", run: () => openSettings("extension") },
     { id: "import-chats", label: "Import Claude Code or Codex chats…", section: "Actions", run: () => setShowImport(true) },
@@ -5515,7 +5563,6 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
       : []),
     ...(active
       ? [
-          { id: "companion", label: "Follow chat on another device…", section: "Actions", run: () => followChat(active.id) },
           { id: "export", label: "Export chat as Markdown…", section: "Actions", run: () => void exportConversation() },
           { id: "copymd", label: "Copy chat as Markdown", section: "Actions", run: () => void copyConversation() },
         ]
@@ -5705,11 +5752,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
         </header>
 
         <p role="status" className="sr-only">{spoken}</p>
-        {shared && <Companion key={shared.id} chat={shared} here={shared.id === activeId} closeSetup={closeSharing} sharingNow={sharingNow} ask={asks[shared.id]?.[0]}
-          onAnswer={(ask, allow) => respondOnce(shared.id, ask, allow
-            ? { behavior: "allow", updatedInput: ask.input }
-            : { behavior: "deny", message: "Denied from paired device." })}
-          onClose={() => setSharing(undefined)} />}
+        <RemoteLine onOpen={() => openSettings("remote")} onError={setError} />
         {hideSidebar && <UndoNotice floating low={finding && view === "chat"} notice={undo.notice} onClose={undo.clear} />}
         {finding && active && view === "chat" && <FindInChat key={findSeed.current?.text ?? ""} initial={findSeed.current?.text} container={scrollRef}
           items={renderItems} last={activeStreaming ? active.messages.length - 1 : -1} base={active.folder} start={historyStart} end={historyEnd} onShow={showFound}

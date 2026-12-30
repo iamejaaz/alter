@@ -2,7 +2,7 @@ use std::io::Read;
 use std::sync::Mutex;
 use tauri::{AppHandle, Emitter, Manager};
 
-pub const BRIDGE_PORT: u16 = if cfg!(test) { 18765 } else { 8765 };
+pub const BRIDGE_PORT: u16 = if cfg!(test) { 18765 } else if cfg!(feature = "remote-test") { 18766 } else { 8765 };
 
 static TOKEN: Mutex<String> = Mutex::new(String::new());
 static LISTENING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
@@ -92,7 +92,7 @@ const PRIVATE_READS: &[&str] = &[
     "~/.ssh/**", "~/.aws/**", "~/.gnupg/**", "~/.config/gh/**", "~/.netrc", "~/.npmrc", "~/.pypirc", "~/.docker/**",
     "~/.kube/**", "~/.codex/auth.json", "~/.claude/.credentials.json", "~/Library/Keychains/**",
     "**/site_config.json", "**/common_site_config.json",
-    "**/.env", "**/.env.*", "**/bridge.token", "**/*.pem", "**/id_rsa", "**/id_ed25519",
+    "**/.env", "**/.env.*", "**/bridge.token", "**/remote.json*", "**/*.pem", "**/id_rsa", "**/id_ed25519",
 ];
 
 pub fn private_file(path: &std::path::Path, home: &std::path::Path) -> bool {
@@ -624,7 +624,7 @@ pub fn start(app: AppHandle) {
     };
     LISTENING.store(true, std::sync::atomic::Ordering::Release);
     let page = app.clone();
-    crate::panel_chat::start(move || {
+    crate::panel_chat::start(crate::panel_chat::Who::Panel, move || {
         let _ = page.emit("alter://panel-chat", ());
     });
     std::thread::spawn(move || {

@@ -388,7 +388,6 @@ mod bridge;
 mod agent_inbox;
 mod codex_follow_up;
 mod codex_goal;
-mod companion;
 mod claude_follow_up;
 #[cfg(all(test, not(windows)))]
 mod follow_up_check;
@@ -441,6 +440,13 @@ mod plugin_page;
 mod panels;
 mod panel_chat;
 mod panel_limits;
+#[cfg(target_os = "macos")]
+mod remote;
+#[cfg(not(target_os = "macos"))]
+#[path = "remote_other.rs"]
+mod remote;
+#[cfg(all(feature = "remote-test", not(debug_assertions)))]
+compile_error!("The remote-test feature is only for test builds.");
 #[cfg(unix)]
 mod children;
 #[cfg(windows)]
@@ -6192,7 +6198,6 @@ pub fn run() {
         .manage(local_runs::Registry::open(data_dir().join("local-runs")))
         .manage(ChatCancel::default())
         .manage(codex_follow_up::Routes::default())
-        .manage(companion::Companion::default())
         .manage(ClaudeState::default())
         .manage(app_signin::AppSignins::default())
         .manage(AskReplies::default())
@@ -6343,8 +6348,6 @@ pub fn run() {
             agent_browser::agent_browser_close,
             claude_mcp_servers,
             app_update,
-            companion::start_companion,
-            companion::sync_companion,
             app_version_info,
             agent_browser::media_allow,
             agent_browser::media_reveal,
@@ -6401,6 +6404,17 @@ pub fn run() {
             panel_chat::panel_folder,
             panel_chat::panel_path,
             panel_limits::panel_codex,
+            remote::remote_state,
+            remote::remote_switch,
+            remote::remote_add,
+            remote::remote_confirm,
+            remote::remote_cancel,
+            remote::remote_remove,
+            remote::remote_keep_awake,
+            remote::remote_relays,
+            remote::remote_start_over,
+            remote::phone_notice,
+            remote::phone_asks,
             tab_control::chat_files,
             extension::extension_browsers,
             extension::extension_set_up,
@@ -6491,21 +6505,30 @@ pub fn run() {
             let started = app.handle().clone();
             std::thread::spawn(move || extension::refresh(&started));
             bridge::start(app.handle().clone());
+            remote::start(app.handle().clone());
+            #[cfg(feature = "remote-test")]
+            {
+                remote::test_hands(app.handle().clone());
+                app.set_activation_policy(tauri::ActivationPolicy::Prohibited);
+                return Ok(());
+            }
+            #[cfg(not(feature = "remote-test"))]
             peers::start(app.handle().clone());
             updater::start(app.handle().clone());
             agent_browser::start_reaper(app.handle().clone());
             std::thread::spawn(|| agent_browser::delete_old_records(&data_dir().join("media")));
 
-            let show = MenuItem::with_id(app, "show", "Show Alter", true, None::<&str>)?;
-            let quit = MenuItem::with_id(app, "quit", "Quit", true, None::<&str>)?;
-            let menu = Menu::with_items(app, &[&show, &quit])?;
-            TrayIconBuilder::new()
+            let menu = tray_menu(app.handle(), remote::on())?;
+            TrayIconBuilder::with_id("alter")
                 .icon(app.default_window_icon().unwrap().clone())
                 .menu(&menu)
                 .tooltip("Alter — running in background")
                 .on_menu_event(|app, event| match event.id.as_ref() {
                     "show" => window::show(app),
                     "quit" => app.exit(0),
+                    "remote-off" => {
+                        std::thread::spawn(remote::turn_off);
+                    }
                     _ => {}
                 })
                 .build(app)?;
@@ -6569,6 +6592,25 @@ pub fn run() {
                 updater::install_on_exit();
             }
         });
+}
+
+fn tray_menu(app: &tauri::AppHandle, remote: bool) -> tauri::Result<Menu<tauri::Wry>> {
+    let show = MenuItem::with_id(app, "show", "Show Alter", true, None::<&str>)?;
+    let off = MenuItem::with_id(app, "remote-off", "Turn off remote control", true, None::<&str>)?;
+    let quit = MenuItem::with_id(app, "quit", "Quit", true, None::<&str>)?;
+    let menu = Menu::with_items(app, &[&show, &quit])?;
+    if remote {
+        menu.insert(&off, 1)?;
+    }
+    Ok(menu)
+}
+
+#[cfg(target_os = "macos")]
+fn update_tray(app: &tauri::AppHandle, remote: bool) {
+    let Some(tray) = app.tray_by_id("alter") else { return };
+    if let Ok(menu) = tray_menu(app, remote) {
+        let _ = tray.set_menu(Some(menu));
+    }
 }
 
 fn shutdown() {

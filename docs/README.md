@@ -10,6 +10,7 @@ Alter is a Tauri desktop chat app (Rust backend, React front end) with a browser
 | [Setup](setup.md) | Install, run in dev, build, where data is stored, background service |
 | [Connections and sign in](connections.md) | API providers, Claude Code, Codex, sign in flows and their errors |
 | [Chat](chat.md) | Modes, permission cards, queued and scheduled messages, memory, skills, projects, routines, sidebar |
+| [Remote control](remote-control.md) | Your chats on an Android phone: set up, use, notices, lost phone, what is sent |
 | [Bridge and extension](bridge-and-extension.md) | The panel beside a page, what its chats may do, the browser tools, connecting, extension settings and the local bridge |
 | [Privacy policy of the extension](extension-privacy.md) | What the browser extension reads, who gets it, what is kept and how to delete it |
 | [Agents in the browser panel](agents.md) | Skills, folders and plugin settings for chats beside a page |

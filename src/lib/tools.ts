@@ -506,7 +506,7 @@ export async function executeTool(
       !n ? "Error: old_string was not found. Read the file again and copy the text exactly."
       : n > 1 && !args.replace_all ? `Error: old_string matches ${n} places. Add more surrounding lines to make it unique, or set replace_all.`
       : "";
-    const input = { file_path: path, old_string: oldS, new_string: newS, ...(askFirst && args.replace_all ? { replace_all: true } : {}) };
+    const input = { file_path: path, old_string: oldS, new_string: newS, ...(args.replace_all ? { replace_all: true } : {}) };
     if (askFirst && mode === "ask" && !(await ask("Edit", input, ""))) return "User denied the edit.";
     let count: number;
     try {

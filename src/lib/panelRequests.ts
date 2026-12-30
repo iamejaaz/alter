@@ -7,18 +7,16 @@ type Fields = {
   chat?: string; text?: string; page?: PanelPage; connection?: string; model?: string; plugin?: unknown;
   ask?: string; allow?: boolean; forChat?: boolean; answers?: Record<string, string>;
   prompt?: string; shown?: string; title?: string;
+  mode?: string; run?: string; raw?: string; before?: number; project?: string; find?: string; after?: string;
 };
 export type PanelRequest = { id: string; do: string } & Fields;
 export type PanelInbox = { requests?: PanelRequest[]; watched?: string[] } | null;
-type Queued = NonNullable<Conversation["queue"]>[number];
+export type Queued = NonNullable<Conversation["queue"]>[number];
 type Choice = { id: string; label: string };
 
-export interface PanelApp {
+export interface DeskApp {
   chats: Conversation[];
-  unread: ReadonlyMap<string, string>;
   connections: Connection[];
-  usual: Connection | undefined;
-  tabs: boolean;
   asks: Record<string, ToolAsk[]>;
   jobs: Record<string, { step?: string; thinking?: boolean }>;
   errors: Record<string, string>;
@@ -26,18 +24,27 @@ export interface PanelApp {
   running: (chat: string) => boolean;
   live: (chat: string) => string | undefined;
   folder: (chat: string) => string | undefined;
-  label: (c: Connection) => string;
-  signedOut: (c: Connection) => boolean;
-  models: (c: Connection) => Promise<Choice[]>;
-  add: (chat: Conversation) => void;
-  update: (chat: string, change: (c: Conversation) => Conversation) => void;
   updateLater: (chat: string, change: (c: Conversation) => Conversation) => void;
-  setModel: (chat: string, model: string) => void;
+  update: (chat: string, change: (c: Conversation) => Conversation) => void;
   send: (chat: string, item: Queued) => void;
-  followUp: (chat: string, item: Queued) => Promise<boolean> | undefined;
-  title: (chat: string, text: string, connection: string) => void;
   stop: (chat: string) => void;
   respond: (chat: string, ask: ToolAsk, response: Record<string, unknown>) => boolean;
+}
+
+export interface StartApp extends DeskApp {
+  unread: ReadonlyMap<string, string>;
+  usual: Connection | undefined;
+  label: (c: Connection) => string;
+  signedOut: (c: Connection) => boolean;
+  add: (chat: Conversation) => void;
+  title: (chat: string, text: string, connection: string) => void;
+}
+
+export interface PanelApp extends StartApp {
+  tabs: boolean;
+  models: (c: Connection) => Promise<Choice[]>;
+  setModel: (chat: string, model: string) => void;
+  followUp: (chat: string, item: Queued) => Promise<boolean> | undefined;
   show: (chat?: string) => void;
 }
 
@@ -53,28 +60,116 @@ const FAILURES = {
   too_many: "Three panel chats are already working. Wait for one to finish.",
   no_answer: "Alter did not answer in time. Try again.",
 };
-class Refused extends Error {
-  constructor(public code: string, text = FAILURES[code as keyof typeof FAILURES]) {
+export class Refused extends Error {
+  constructor(public code: string, text = FAILURES[code as keyof typeof FAILURES], public more?: Record<string, unknown>) {
     super(text);
   }
 }
 
-const SKIPPED = "Skipped. Use your best judgment and say what you assumed.";
-const cut = (text: string, size: number) => text.replace(/\s+/g, " ").trim().slice(0, size);
+export const SKIPPED = "Skipped. Use your best judgment and say what you assumed.";
+export const cut = (text: string, size: number) => text.replace(/\s+/g, " ").trim().slice(0, size);
 const codexProblem = () => invoke<string>("panel_codex").then(text => text || "").catch(() => "This Codex cannot limit what a panel chat reads. Update Codex to use it here.");
 
-export function createPanel(now: () => PanelApp) {
+export const notReady = (app: StartApp, c: Connection, place = "in Alter") => {
+  if (app.signedOut(c)) return `${app.label(c)} is not signed in. Sign in under Settings, Connections ${place}.`;
+  const ready = isLocalAgentUrl(c.baseUrl) || (c.model && c.baseUrl && (c.apiKey || isLoopbackEndpoint(c.baseUrl)));
+  return ready ? "" : `Complete this connection under Settings, Connections ${place}.`;
+};
+
+export function createDesk<App extends DeskApp>({ who, now, ours, view, seen, actions }: {
+  who?: "phone";
+  now: () => App;
+  ours: (chat: Conversation) => boolean;
+  seen: (chat: Conversation) => unknown[];
+  view: (chat: Conversation) => { chat: string };
+  actions: Record<string, (r: PanelRequest) => unknown>;
+}) {
   let watched = new Set<string>();
   const opened = new Set<string>();
-  const starting = new Set<string>();
-  const allowed = new Map<string, Set<string>>();
-  const origins = new Map<string, string>();
-  const askIds = new WeakMap<ToolAsk, string>();
   const published = new Map<string, unknown[]>();
   const turns = new Map<string, Promise<unknown>>();
   let passing: Promise<void> | undefined;
   let next: Promise<void> | undefined;
   let typing: number | undefined;
+  let typedAt = 0;
+  const call = (name: string, args: Record<string, unknown>) => invoke(name, who ? { ...args, who } : args);
+
+  async function publishOne(id: string) {
+    const chat = now().chats.find(c => c.id === id);
+    if (!chat || !ours(chat)) {
+      if (who && published.delete(id)) await call("panel_publish", { view: { chat: id, gone: true } });
+      return;
+    }
+    const values = seen(chat);
+    if (published.get(id)?.every((value, i) => value === values[i])) return;
+    published.set(id, values);
+    await call("panel_publish", { view: view(chat) }).catch(() => published.delete(id));
+  }
+  const pass = async () => {
+    const ids = new Set([...watched, ...opened]);
+    opened.clear();
+    for (const id of ids) await publishOne(id).catch(() => {});
+  };
+  const publish = (): Promise<void> => {
+    if (!passing) return passing = pass().finally(() => { passing = undefined; });
+    return next ??= passing.then(() => {
+      next = undefined;
+      return publish();
+    });
+  };
+  async function handle(r: PanelRequest) {
+    let result: unknown;
+    try {
+      const action = Object.keys(actions).includes(r.do) && actions[r.do];
+      if (!action) throw new Refused("bad_request");
+      result = { ok: await action(r) };
+    } catch (e) {
+      const { code, message, more } = e instanceof Refused ? e : new Refused("no_answer");
+      result = { error: message, code, ...more };
+    }
+    await call("panel_done", { id: r.id, result }).catch(() => {});
+  }
+  return {
+    publishNow(id: string) {
+      opened.add(id);
+      published.delete(id);
+      return publish();
+    },
+    take(inbox: PanelInbox) {
+      watched = new Set(inbox?.watched ?? []);
+      for (const request of inbox?.requests ?? []) {
+        const chat = request.chat;
+        const before = chat && turns.get(chat);
+        const work = before ? before.then(() => handle(request)) : handle(request);
+        if (!chat) continue;
+        turns.set(chat, work);
+        void work.then(() => { if (turns.get(chat) === work) turns.delete(chat); });
+      }
+      if (watched.size) void publish();
+    },
+    changed() {
+      if (watched.size) void publish();
+    },
+    typed() {
+      if (!watched.size) return;
+      const write = () => {
+        clearTimeout(typing);
+        typing = undefined;
+        typedAt = Date.now();
+        void publish();
+      };
+      if (Date.now() - typedAt >= 100) write();
+      else typing ??= window.setTimeout(write, 100);
+    },
+    watches: (chat: string) => watched.has(chat),
+  };
+}
+
+export function createPanel(now: () => PanelApp) {
+  const starting = new Set<string>();
+  const allowed = new Map<string, Set<string>>();
+  const origins = new Map<string, string>();
+  const askIds = new WeakMap<ToolAsk, string>();
 
   const chatOf = (id = "") => now().chats.find(c => c.id === id);
   const panelChat = (id = "") => {
@@ -96,46 +191,24 @@ export function createPanel(now: () => PanelApp) {
       const problem = await codexProblem();
       if (problem) return problem;
     }
-    if (now().signedOut(c)) return `${now().label(c)} is not signed in. Sign in under Settings, Connections in Alter.`;
-    const ready = isLocalAgentUrl(c.baseUrl) || (c.model && c.baseUrl && (c.apiKey || isLoopbackEndpoint(c.baseUrl)));
-    return ready ? "" : "Complete this connection under Settings, Connections in Alter.";
+    return notReady(now(), c);
   };
 
-  async function publishOne(id: string) {
+  const seen = (chat: Conversation) => {
     const app = now();
-    const chat = chatOf(id);
-    if (!chat?.panel) return;
-    const asks = app.asks[id] ?? [];
+    const job = app.jobs[chat.id];
+    return [chat, app.asks[chat.id], job?.step, job?.thinking, working(chat), app.live(chat.id), connectionOf(chat), app.errors[chat.id], app.notices[chat.id]];
+  };
+  const view = (chat: Conversation) => {
+    const app = now();
+    const id = chat.id;
     const job = app.jobs[id];
-    const running = working(chat);
-    const live = app.live(id);
     const connection = connectionOf(chat);
-    const seen = [chat, app.asks[id], job?.step, job?.thinking, running, live, connection, app.errors[id], app.notices[id]];
-    if (published.get(id)?.every((value, i) => value === seen[i])) return;
-    published.set(id, seen);
-    const view = viewOf({
-      chat, cards: asks.map(ask => cardFor(id, ask)), running, live,
+    return viewOf({
+      chat, cards: (app.asks[id] ?? []).map(ask => cardFor(id, ask)), running: working(chat), live: app.live(id),
       step: job?.thinking ? "Thinking" : job?.step, error: app.errors[id], notice: app.notices[id],
       connected: !!connection, model: chat.model ?? connection?.model ?? "",
     });
-    await invoke("panel_publish", { view }).catch(() => published.delete(id));
-  }
-  const pass = async () => {
-    const ids = new Set([...watched, ...opened]);
-    opened.clear();
-    for (const id of ids) await publishOne(id).catch(() => {});
-  };
-  const publish = (): Promise<void> => {
-    if (!passing) return passing = pass().finally(() => { passing = undefined; });
-    return next ??= passing.then(() => {
-      next = undefined;
-      return publish();
-    });
-  };
-  const publishNow = (id: string) => {
-    opened.add(id);
-    published.delete(id);
-    return publish();
   };
 
   async function home() {
@@ -216,7 +289,7 @@ export function createPanel(now: () => PanelApp) {
   async function stop(r: PanelRequest) {
     const id = panelChat(r.chat).id;
     now().stop(id);
-    const mine = (item: { from?: "panel" }) => item.from === "panel";
+    const mine = (item: { from?: string }) => item.from === "panel";
     const unsent = await new Promise<string[]>(done => now().updateLater(id, c => {
       done([...(c.followUps ?? []).filter(mine).map(f => f.text), ...(c.queue ?? []).filter(mine).map(q => q.display ?? q.text)]);
       const queue = c.queue?.filter(q => !mine(q));
@@ -242,50 +315,21 @@ export function createPanel(now: () => PanelApp) {
     return { ok: true };
   }
 
-  const actions: Record<string, (r: PanelRequest) => unknown> = {
-    home, send, stop, answer,
-    open: r => publishNow(panelChat(r.chat).id).then(() => ({ ok: true })),
-    show: r => {
-      now().show(r.chat);
-      return { ok: true };
+  const publishNow = (id: string): Promise<void> => desk.publishNow(id);
+  const desk = createDesk({
+    now, seen, view, ours: chat => !!chat.panel,
+    actions: {
+      home, send, stop, answer,
+      open: r => publishNow(panelChat(r.chat).id).then(() => ({ ok: true })),
+      show: r => {
+        now().show(r.chat);
+        return { ok: true };
+      },
     },
-  };
-  async function handle(r: PanelRequest) {
-    let result: unknown;
-    try {
-      const action = Object.keys(actions).includes(r.do) && actions[r.do];
-      if (!action) throw new Refused("bad_request");
-      result = { ok: await action(r) };
-    } catch (e) {
-      const { code, message } = e instanceof Refused ? e : new Refused("no_answer");
-      result = { error: message, code };
-    }
-    await invoke("panel_done", { id: r.id, result }).catch(() => {});
-  }
+  });
 
   return {
-    take(inbox: PanelInbox) {
-      watched = new Set(inbox?.watched ?? []);
-      for (const request of inbox?.requests ?? []) {
-        const chat = request.chat;
-        const before = chat && turns.get(chat);
-        const work = before ? before.then(() => handle(request)) : handle(request);
-        if (!chat) continue;
-        turns.set(chat, work);
-        void work.then(() => { if (turns.get(chat) === work) turns.delete(chat); });
-      }
-      if (watched.size) void publish();
-    },
-    changed() {
-      if (watched.size) void publish();
-    },
-    typed() {
-      if (watched.size) typing ??= window.setTimeout(() => {
-        typing = undefined;
-        void publish();
-      }, 100);
-    },
-    watches: (chat: string) => watched.has(chat),
+    take: desk.take, changed: desk.changed, typed: desk.typed, watches: desk.watches,
     fits: (chat: string, ask: ToolAsk) => cardFor(chat, ask).here,
     allowed: (chat: string, ask: ToolAsk) => !!allowed.get(chat)?.has(allowKey(chat, ask)),
   };
