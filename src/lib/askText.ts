@@ -53,6 +53,39 @@ export const cardText = (text: string, prose = false) =>
 export const placeNote = ({ places }: ToolAsk, path: string, shown: string) =>
   places?.[path] && `${path === shown ? "This path" : path} is a link. The change goes to ${places[path]}`;
 
+type Fields = Record<string, unknown>;
+const onlyHas = (value: unknown, keys: string[]): value is Fields => !!value && typeof value === "object" && Object.entries(value).every(([key, v]) => v == null || keys.includes(key));
+const pathsIn = (value: unknown) => value == null ? [] : Array.isArray(value) && value.every((v) => v && typeof v === "string") ? value as string[] : null;
+
+function wantedRights({ network, more }: NonNullable<ToolAsk["rights"]>): string[] | null {
+  const wants: string[] = [];
+  if (network) {
+    if (!onlyHas(network, ["host", "protocol"]) || !str(network.host) || !str(network.protocol)) return null;
+    wants.push(`connect to ${network.host} (${network.protocol})`);
+  }
+  if (!more) return wants;
+  if (!onlyHas(more, ["network", "fileSystem"])) return null;
+  if (more.network) {
+    if (!onlyHas(more.network, ["enabled"]) || more.network.enabled !== true) return null;
+    wants.push("use the network");
+  }
+  if (more.fileSystem) {
+    if (!onlyHas(more.fileSystem, ["read", "write"])) return null;
+    const read = pathsIn(more.fileSystem.read);
+    const write = pathsIn(more.fileSystem.write);
+    if (!read || !write) return null;
+    if (read.length) wants.push(`read ${read.join(", ")}`);
+    if (write.length) wants.push(`change ${write.join(", ")}`);
+  }
+  return wants;
+}
+
+function rightsText(rights: NonNullable<ToolAsk["rights"]>): string {
+  const wants = wantedRights(rights);
+  if (wants?.length) return `Wants to ${wants.join(", and to ")}`;
+  return `Asks for more rights than usual${rights.network || rights.more ? `: ${JSON.stringify(rights)}` : ""}`;
+}
+
 const withoutEnd = (path: string) => path.replace(/(.)[\\/]+$/, "$1");
 
 export function alsoTrue(ask: ToolAsk, chatFolder?: string | null): string[] {
@@ -62,7 +95,7 @@ export function alsoTrue(ask: ToolAsk, chatFolder?: string | null): string[] {
   return [
     ask.tool === "Bash" && where && withoutEnd(where) !== withoutEnd(chatFolder ?? "") && `Runs in ${where}`,
     i.dangerouslyDisableSandbox === true && "Runs outside the sandbox",
-    ask.moreRights && `Asks for more rights than usual${ask.rights ? `: ${ask.rights}` : ""}`,
+    ask.moreRights && rightsText(ask.rights ?? {}),
     ...moved.map((c) => `${c.path} moves to ${c.to}`),
     ask.tool === "Edit" && i.replace_all === true && "Changes every place with this text",
     ask.tool === "Write" && i.content === "" && "The file will be empty",
