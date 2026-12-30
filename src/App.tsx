@@ -458,6 +458,7 @@ import {
   type SentPage,
   keepOpenChat,
   openChatKey,
+  storedAttachment,
 } from "./lib/store";
 
 import { useBranchPr, usePrMonitor } from "./components/PrChips";
@@ -2561,14 +2562,14 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
         await followUp(targetId, text, queued);
         return;
       }
-      updateConversation(targetId, (c) => ({ ...c, queue: [...(c.queue ?? []), { ...queued, after: later || undefined, attachments: atts, mode: opts?.mode }] }));
+      updateConversation(targetId, (c) => ({ ...c, queue: [...(c.queue ?? []), { ...queued, after: later || undefined, attachments: atts.map(storedAttachment), mode: opts?.mode }] }));
       clearDraft();
       return;
     }
     const destination = conversations.find((c) => c.id === targetId);
     if (!woken && !ownRun && destination?.connectionId && !settings.connections?.some((conn) => conn.id === destination.connectionId)) {
       setConvError(destination.id, "This chat’s connection was removed. Choose another connection in the composer.");
-      if (opts?.targetConvId && !opts.onPeerReply) updateConversation(destination.id, (c) => ({ ...c, queue: [...(c.queue ?? []), { ...queued, attachments: atts, mode: opts.mode }] }));
+      if (opts?.targetConvId && !opts.onPeerReply) updateConversation(destination.id, (c) => ({ ...c, queue: [...(c.queue ?? []), { ...queued, attachments: atts.map(storedAttachment), mode: opts.mode }] }));
       return;
     }
     if (!settings.apiKey && !isLoopbackEndpoint(settings.baseUrl) && !isLocalAgentUrl(settings.baseUrl)) {
@@ -2655,7 +2656,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     const restore = opts?.reattach && destination?.activeRun;
     const byRoutine = restore ? !!restore.routine : !!opts?.routineId || (!!(opts?.resumed || woken) && !!destination?.routineId);
     const autoFixPr = opts?.autoFixPr ?? (opts?.resumed || opts?.text === RESUME_TEXT ? destination?.messages.filter(m => m.role === "user" && !m.hidden).pop()?.autoFixPr : undefined);
-    const userMsg: Message = restore && destination ? destination.messages[restore.start] : { role: "user", createdAt: Date.now(), content: shown, skillText: skill ? typed : undefined, prompt: !skill && display !== undefined && typed !== shown ? typed : undefined, mode: opts?.mode, autoFixPr, goal: opts?.goal || opts?.resumed?.goal || undefined, resume: opts?.resumed, attachments: atts.length ? atts : undefined, quote: q ?? undefined, page: opts?.page, req: opts?.req, hidden: opts?.hidden, woke: !!woken || undefined, peerPrompt: !!opts?.onPeerReply || undefined };
+    const userMsg: Message = restore && destination ? destination.messages[restore.start] : { role: "user", createdAt: Date.now(), content: shown, skillText: skill ? typed : undefined, prompt: !skill && display !== undefined && typed !== shown ? typed : undefined, mode: opts?.mode, autoFixPr, goal: opts?.goal || opts?.resumed?.goal || undefined, resume: opts?.resumed, attachments: atts.length ? atts.map(storedAttachment) : undefined, quote: q ?? undefined, page: opts?.page, req: opts?.req, hidden: opts?.hidden, woke: !!woken || undefined, peerPrompt: !!opts?.onPeerReply || undefined };
     const putBack = cut !== null && editAt?.putBack ? editAt.undo?.from : undefined;
     let priorMessages = opts?.historyOverride ?? (conversations.find((c) => c.id === convId)?.messages ?? []).slice(0, cut ?? undefined);
     const redo = !!opts?.redo || (!!destination?.replaced && (!!restore || opts?.text === RESUME_TEXT));
