@@ -4,6 +4,7 @@ import android.app.admin.DevicePolicyManager
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
+import android.os.SystemClock
 import android.provider.Settings
 import android.view.Gravity
 import android.view.View
@@ -39,7 +40,7 @@ private class Stopped(val code: String, override val message: String) : Exceptio
 sealed class Step {
     data object NoLock : Step()
     data object Start : Step()
-    data object NoCamera : Step()
+    data class NoCamera(val blocked: Boolean) : Step()
     data class Working(val title: String, val text: String) : Step()
     data class Number(val number: String, val until: Long) : Step()
     data class Failed(val title: String, val text: String, val update: Boolean = false) : Step()
@@ -49,6 +50,8 @@ sealed class Step {
 class PairScreen(app: Main) : Screen(app) {
     private var step: Step = Step.Start
     private var job: Job? = null
+    private var refused = false
+    private var asked = 0L
     private lateinit var frame: FrameLayout
     private var edge = Edge(0, 0, 0, 0, 0)
 
@@ -98,7 +101,7 @@ class PairScreen(app: Main) : Screen(app) {
                 runCatching { app.startActivity(Intent(DevicePolicyManager.ACTION_SET_NEW_PASSWORD)) }.onFailure { app.startActivity(Intent(Settings.ACTION_SECURITY_SETTINGS)) }
             }
             Step.Start -> start()
-            Step.NoCamera -> if (app.shouldShowRequestPermissionRationale(android.Manifest.permission.CAMERA)) {
+            is Step.NoCamera -> if (!s.blocked) {
                 page(R.drawable.ic_scan, "Allow the camera", "Alter needs the camera once, to scan the code on your Mac.", "Allow the camera") { scan() }
             } else {
                 page(R.drawable.ic_scan, "Allow the camera", "Alter needs the camera once, to scan the code on your Mac. In settings, tap Permissions, then Camera, and allow it.", "Open settings") {
@@ -190,10 +193,16 @@ class PairScreen(app: Main) : Screen(app) {
 
     private fun scan() {
         if (allowed()) app.push(ScanScreen(app) { scanned(it) })
-        else app.requestPermissions(arrayOf(android.Manifest.permission.CAMERA), 1)
+        else {
+            refused = mayAsk()
+            asked = SystemClock.elapsedRealtime()
+            app.requestPermissions(arrayOf(android.Manifest.permission.CAMERA), 1)
+        }
     }
 
-    fun permitted(yes: Boolean) = if (yes) scan() else go(Step.NoCamera)
+    private fun mayAsk() = app.shouldShowRequestPermissionRationale(android.Manifest.permission.CAMERA)
+
+    fun permitted(yes: Boolean) = if (yes) scan() else go(Step.NoCamera(!mayAsk() && (refused || SystemClock.elapsedRealtime() - asked < 400)))
 
     fun scanned(text: String) {
         val code = Code.of(text) ?: return go(
