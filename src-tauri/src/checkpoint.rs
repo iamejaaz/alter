@@ -233,7 +233,7 @@ impl<'a> Git<'a> {
             return Err(NOT_GIT.into());
         }
         let found: Vec<PathBuf> = lines[1..].iter().map(|p| self.folder.join(p)).collect();
-        self.filters = crate::project_diff::folder_filters(self.folder)?;
+        self.filters = crate::worktree::folder_filters(self.folder)?;
         self.shared = Some(found[1].clone());
         self.prefix = found[0].canonicalize().ok().and_then(|top| Some(self.folder.strip_prefix(top).ok()?.to_owned())).unwrap_or_default();
         Ok(found)
@@ -959,44 +959,6 @@ fn contents(base: &Path, chat: &str, id: &str, file: &str) -> Result<Option<(Str
     Ok(text(&change.before)?.zip(text(&change.after)?))
 }
 
-pub(super) fn turn_files(chat: &str, id: &str) -> Result<(Vec<String>, Vec<(String, usize)>), String> {
-    let points = turn(&base(), chat, id)?;
-    let files = points.iter().flat_map(|p| p.files.iter().map(|f| p.shown(&f.path))).collect();
-    Ok((files, points.iter().map(|p| (p.name.clone(), p.files.len())).collect()))
-}
-
-pub(super) fn turn_patch(chat: &str, id: &str, file: &str, hide_space: bool) -> Result<String, String> {
-    patch(&base(), chat, id, file, hide_space)
-}
-
-fn patch(base: &Path, chat: &str, id: &str, file: &str, hide_space: bool) -> Result<String, String> {
-    let points = turn(base, chat, id)?;
-    let (point, change) = points.iter().find_map(|p| Some((p, p.change(file)?))).ok_or(GONE)?;
-    let git = Git::open(&point.folder, &chat_dir(base, chat)?.join(&point.id), 20);
-    let side = |blob: &Option<Blob>| match blob {
-        Some(blob) => Ok(blob.sha.clone()),
-        None => git.run(&["hash-object", "-w", "--stdin"], Vec::new()).map(|out| String::from_utf8_lossy(&out).trim().to_owned()),
-    };
-    let (before, after) = (side(&change.before)?, side(&change.after)?);
-    if before == after {
-        return Ok(if change.before.is_none() { "New empty file" } else if change.after.is_none() { "Deleted empty file" } else { "Only the file mode changed" }.into());
-    }
-    let mut args = vec!["diff", "--no-ext-diff", "--no-textconv", "--no-color"];
-    if hide_space {
-        args.push("-w");
-    }
-    args.extend([before.as_str(), after.as_str()]);
-    let out = git.run(&args, Vec::new())?;
-    if hide_space && out.is_empty() {
-        return Ok(String::new());
-    }
-    if out.len() > PREVIEW_LIMIT {
-        return Err("This change is too large for a preview (512 KB).".into());
-    }
-    let text = String::from_utf8_lossy(&out);
-    Ok(text.find("\n@@ ").map_or("This file is binary.", |start| &text[start + 1..]).to_owned())
-}
-
 #[tauri::command]
 pub async fn checkpoint_review(chat: String, id: String, file: String) -> Result<Option<(String, String)>, String> {
     blocking(move || contents(&base(), &chat, &id, &file)).await
@@ -1390,8 +1352,6 @@ mod tests {
             ("apps/one/file", "apps/one", "changed"), ("apps/two/file", "apps/two", "changed"), ("apps/two/gone", "apps/two", "deleted"),
         ]);
         assert_eq!(points(&lab.base, "chat").len(), 2);
-        assert_eq!(patch(&lab.base, "chat", &first, "apps/one/file", false).unwrap(), "@@ -1 +1 @@\n-0\n\\ No newline at end of file\n+1\n\\ No newline at end of file\n");
-        assert!(patch(&lab.base, "chat", &first, "apps/two/gone", false).unwrap().starts_with("@@ -1 +0,0 @@\n-old"));
         assert_eq!(contents(&lab.base, "chat", &first, "apps/two/file").unwrap(), Some(("0".into(), "1".into())));
         let second = run("chat", &bench, &|| put(app("three").join("file"), "2"));
         let empty = run("chat", &bench, &|| {});

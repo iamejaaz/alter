@@ -39,11 +39,6 @@ const path = require("node:path");
           window.fail = {};
           const turn = { id: "t1", title: "Show the discount in the cart", at: new Date(2026, 1, 3, 9, 30).getTime(), late: false, restore: false, count: 2, skipped: 0, lost: ["apps/old"],
             files: [{ path: "apps/crm/lead.py", repo: "apps/crm", kind: "changed" }, { path: "apps/shop/src/cart.py", repo: "apps/shop", kind: "new" }] };
-          const lists = {
-            uncommitted: { "apps/crm": ["apps/crm/lead.py"], "apps/hr": [], "apps/shop": ["apps/shop/src/cart.py", "apps/shop/src/totals.py"] },
-            branch: { "apps/crm": ["apps/crm/lead.py"], "apps/hr": ["apps/hr/leave.py"], "apps/shop": [] },
-            turn: { "apps/crm": ["apps/crm/lead.py"], "apps/shop": ["apps/shop/src/cart.py"] },
-          };
           window.trees = {
             [treePath]: { branch: "fix/print", repo: "/work/bench/apps/shop", keeps_branch: false, changes: 0, commits: 0, ignored: [".env", "node_modules/"], problem: null },
             "/data/worktrees/alter/task-1": { branch: "alter/task-1", repo: "/work/bench/apps/crm", keeps_branch: false, changes: 3, commits: 1, ignored: [], problem: null },
@@ -53,19 +48,11 @@ const path = require("node:path");
           };
           const LS =`).replace("log.push(cmd);", `
           log.push(cmd);
-          if (/^(project_diff|new_worktree|worktree_remove|terminal_start)$/.test(cmd)) window.calls.push([cmd, JSON.parse(JSON.stringify(args))]);
+          if (/^(new_worktree|worktree_remove|terminal_start)$/.test(cmd)) window.calls.push([cmd, JSON.parse(JSON.stringify(args))]);
           if (cmd === "git_pr") { window.asked = (window.asked || 0) + 1; return window.pr || ""; }
           if (cmd === "checkpoint_list") return args.chat === chat.id ? [turn] : [];
           if (cmd === "worktree_branch") { if (args.cwd === "/work/bench") throw "fatal: not a git repository"; return "fix/print"; }
           if (cmd === "project_repos") return ["apps/crm", "apps/hr", "apps/shop"].map(name => ({ name, folder: "/work/bench/" + name }));
-          if (cmd === "project_diff") {
-            const kind = args.source?.kind ?? "uncommitted";
-            const groups = Object.entries(lists[kind]).map(([name, files]) => ({ name, files: files.filter(f => !args.scope || args.scope.includes(f)) }));
-            const files = groups.flatMap(g => g.files);
-            const file = files.includes(args.file) ? args.file : args.file && args.scope ? null : files[0] ?? null;
-            return { files, file, patch: file ? "@@ -1,2 +1,2 @@\\n-old " + kind + "\\n+new " + file + "\\n end\\n" : "", cut: false,
-              repos: [...groups.map(g => ({ name: g.name, count: g.files.length, base: kind === "branch" ? "upstream/develop" : null, error: null })), ...(kind === "branch" ? [{ name: "apps/old", count: 0, base: null, error: "Alter found no main branch to compare with." }] : [])] };
-          }
           if (cmd === "worktree_starts") return { current: "develop", latest: ["refs/remotes/origin/develop", "refs/remotes/upstream/develop"], branches: ["refs/heads/develop", "refs/remotes/upstream/version-16"] };
           if (cmd === "new_worktree") {
             if (args.branch === "taken") throw "A branch named “taken” already exists. Choose another name.";
@@ -103,39 +90,12 @@ const path = require("node:path");
     const menu = page => page.getByRole("button", { name: /Chat folder and project/ }).click();
 
     for (const scheme of ["dark", "light"]) {
-      const { page, context, button, pick, calls } = await open(scheme);
+      const { page, context, button } = await open(scheme);
       const work = page.getByRole("complementary", { name: "Work", exact: true });
-      const changed = work.getByRole("region", { name: "Changed files" });
-      await changed.getByText("apps/shop", { exact: true }).waitFor();
-      await changed.getByText("src/cart.py", { exact: true }).waitFor();
       await work.getByText("Show the discount in the cart").click();
       await work.getByText("Alter could not read apps/old after this turn", { exact: false }).waitFor();
       await shot(page, "repos-work-" + scheme);
-      await button("Project changes, files and terminal").click();
-      await page.getByText("new apps/crm/lead.py").waitFor();
-      await page.getByText("3 changed files", { exact: true }).waitFor();
-      await pick("Repository", "apps/shop");
-      await page.getByText("new apps/shop/src/cart.py").waitFor();
-      await page.getByText("2 changed files", { exact: true }).waitFor();
-      assert.equal(await page.getByText("new apps/crm/lead.py").count(), 0);
-      await shot(page, "repos-changes-" + scheme);
-      await pick("Repository", "apps/hr");
-      await page.getByText("No local changes", { exact: true }).waitFor();
-      await pick("Repository", "All repositories");
-      await page.getByRole("combobox", { name: "Show changes from", exact: true }).click();
-      await shot(page, "changes-from-" + scheme);
-      await page.keyboard.press("Escape");
-      await pick("Show changes from", "Whole branch");
-      await page.getByText("old branch").first().waitFor();
-      await page.getByText("Could not read apps/old.", { exact: false }).waitFor();
-      await shot(page, "changes-branch-" + scheme);
-      await pick("Show changes from", "Show the discount in the cart");
-      await page.getByText("old turn").first().waitFor();
-      const last = (await calls("project_diff")).filter(call => !call.file).pop();
-      assert.equal(last.source.id, "t1");
-      assert.equal(last.scope, null);
-      await button("Refresh changes").click();
-      await page.waitForFunction(() => window.calls.some(c => c[0] === "project_diff" && c[1].fresh === true));
+      await work.getByRole("button", { name: "Terminal", exact: true }).click();
       const commands = page.getByRole("group", { name: "Project commands" });
       assert.deepEqual(await commands.getByRole("button").allInnerTexts(), ["Tests", "npm run dev"]);
       await commands.getByRole("button", { name: "Tests" }).click();
@@ -148,7 +108,7 @@ const path = require("node:path");
       assert.equal(await button("Terminal 2").getAttribute("aria-pressed"), "true");
       await context.close();
     }
-    console.log("changes by repository, branch and turn, and project commands passed");
+    console.log("a turn in several repositories and project commands passed");
 
     for (const scheme of ["dark", "light"]) {
       const { page, context, button, pick, calls } = await open(scheme);

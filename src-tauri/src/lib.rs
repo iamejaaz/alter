@@ -416,8 +416,6 @@ mod browser_pane;
 mod pane_link;
 mod html_preview;
 mod project_terminal;
-mod project_diff;
-mod project_files;
 mod open_in;
 #[cfg(any(windows, test))]
 mod peer_registry;
@@ -6351,10 +6349,6 @@ pub fn run() {
             agent_browser::media_reveal,
             agent_browser::media_size,
             agent_browser::media_clear,
-            project_diff::project_diff,
-            project_files::project_files,
-            project_files::project_file_open,
-            project_files::project_file_save,
             open_in::installed_editors,
             open_in::open_in,
             repos::project_repos,

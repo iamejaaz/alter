@@ -35,7 +35,6 @@ const assert = require("node:assert/strict");
         window.closedShells = [];
         const CHATS =`).replace("log.push(cmd);", `
         log.push(cmd);
-        if (cmd === "project_diff") return { files: [], file: null, patch: "" };
         if (cmd === "terminal_start") {
           const id = "shell-" + (Object.keys(window.shells).length + 1);
           window.shells[id] = { typed: "", inputs: [], out: "", busy: false };
@@ -57,7 +56,6 @@ const assert = require("node:assert/strict");
     const sidebar = page.getByLabel("Chat sidebar");
     await sidebar.getByText("Fix the login redirect", { exact: true }).click();
     await button("Work").click();
-    await button("Project changes, files and terminal").click();
     await button("Terminal").click();
     await page.waitForFunction(() => document.activeElement?.classList.contains("xterm-helper-textarea"));
     await page.waitForFunction(() => window.shells["shell-1"].chat === window.__HARNESS_CHATS__[0].id);
@@ -110,7 +108,7 @@ const assert = require("node:assert/strict");
     await page.getByText("This text is too long to paste. Paste up to 500,000 characters at a time.").waitFor();
     assert.equal(await typed("shell-1"), "");
 
-    const pane = page.locator("aside").filter({ has: button("Close project pane") });
+    const pane = page.locator("aside").filter({ has: button("Close terminal pane") });
     const closed = () => page.evaluate(() => window.closedShells);
     const helper = page.locator(".xterm-helper-textarea:focus");
     const write = async (id, text) => {
@@ -145,7 +143,7 @@ const assert = require("node:assert/strict");
     assert.deepEqual(await closed(), ["shell-2"]);
     await sidebar.getByText("Weekly report draft", { exact: true }).click();
     await sidebar.getByText("Fix the login redirect", { exact: true }).click();
-    await button("Project changes, files and terminal 2 terminals open").click();
+    await button("Terminal 2 terminals open").click();
     assert.equal(await button("Terminal 3").getAttribute("aria-pressed"), "true");
     await pane.locator(".xterm-rows:visible").getByText("VITE ready").waitFor();
 
@@ -153,14 +151,32 @@ const assert = require("node:assert/strict");
     await button("Close terminal 3").click();
     await page.getByText("A program is running in this terminal. Stop it and close the terminal?").waitFor();
     await button("Cancel").click();
-    await button("Close project pane").click();
+    await button("Close terminal pane").click();
     await page.getByText("Programs are running in 2 terminals. Stop them and close the pane?").waitFor();
     await button("Cancel").click();
     assert.deepEqual(await closed(), ["shell-2"]);
-    await button("Close project pane").click();
+    await button("Close terminal pane").click();
     await button("Stop and close").click();
-    await button("Project changes, files and terminal").waitFor();
+    const work = page.getByRole("complementary", { name: "Work", exact: true });
+    const entry = work.getByRole("button", { name: "Terminal", exact: true });
+    await entry.waitFor();
     assert.deepEqual((await closed()).sort(), ["shell-1", "shell-2", "shell-3"]);
+
+    await entry.click();
+    await helper.waitFor({ state: "attached" });
+    await button("Close terminal").click();
+    await entry.waitFor();
+    assert.equal((await closed()).at(-1), "shell-4");
+    assert.ok(await entry.evaluate(el => el === document.activeElement));
+    await page.keyboard.press("ControlOrMeta+k");
+    const palette = page.getByPlaceholder(/Search|command/i).first();
+    await palette.fill("Show changes");
+    assert.equal(await page.getByRole("option", { name: /^(Show changes|Find a file)/ }).count(), 0);
+    await palette.fill("Open terminal");
+    await page.keyboard.press("Enter");
+    await helper.waitFor({ state: "attached" });
+    assert.equal(await button("Terminal").getAttribute("aria-pressed"), "true");
+    assert.ok(await page.evaluate(() => window.shells["shell-5"]));
 
     assert.deepEqual(errors, []);
     console.log("Passed pasting into the terminal and several terminals in one chat");

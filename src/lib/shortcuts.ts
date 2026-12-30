@@ -19,8 +19,6 @@ export const shortcutGroups = [
     { id: "earlier", label: "Go to your previous message", keys: "alt+arrowup" },
     { id: "later", label: "Go to your next message", keys: "alt+arrowdown" },
     { id: "find", label: "Find in chat", keys: "mod+f" },
-    { id: "file", label: "Find a file", keys: "mod+shift+p" },
-    { id: "changes", label: "Show changes", keys: "" },
     { id: "terminal", label: "Open terminal", keys: `${tab}\`` },
     { id: "browser", label: "Open the Browser pane", keys: "" },
     { id: "allow", label: "Allow once", keys: "mod+shift+enter" },

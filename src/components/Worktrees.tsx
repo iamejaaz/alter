@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { baseName } from "../lib/chatProject";
 import { confirmDialog } from "../lib/confirm";
-import { changedText, commitsText, inFolder, lossText, removeWorktree, unsavedText, type WorktreeState } from "../lib/worktrees";
+import { changedText, commitsText, inFolder, lossText, removeWorktree, type WorktreeState } from "../lib/worktrees";
 import { busyProjectShells, projectShells } from "../lib/projectShell";
 import Row, { action } from "./SettingsRow";
 
@@ -53,7 +53,7 @@ export default function Worktrees({ chats, unread, onRelease }: { chats: Worktre
     const state = states[entry.path];
     const ready = typeof state === "object" ? state : undefined;
     const why = !entry.repo ? "Its repository was moved or deleted" : users.some(chat => chat.busy) ? "A chat is working here"
-      : typeof state === "string" ? state : ready?.changes ? changedText(ready.changes) : ready?.problem || unsavedText(entry.path);
+      : typeof state === "string" ? state : ready?.changes ? changedText(ready.changes) : ready?.problem;
     return { users, ready, why, can: !!ready && !why, spare: !!ready && !why && !ready.commits && !(unread && !users.length) && users.every(chat => chat.archived) };
   };
   const remove = async (entries: Entry[]) => {

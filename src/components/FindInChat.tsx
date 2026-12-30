@@ -30,7 +30,7 @@ function messageMatch(el: HTMLElement, term: string) {
   return found;
 }
 
-export function FindBar({ label, query, setQuery, count, index, empty, move, onClose }: {
+function FindBar({ label, query, setQuery, count, index, empty, move, onClose }: {
   label: string;
   query: string;
   setQuery: (query: string) => void;

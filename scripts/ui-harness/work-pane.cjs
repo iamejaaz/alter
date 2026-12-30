@@ -86,10 +86,6 @@ const assert = require("node:assert/strict");
             window.finishReview();
             return true;
           }
-          if (cmd === "project_diff") {
-            const file = window.stale ? "other.ts" : args.file;
-            return {files:["src/login.ts",...(window.stale ? [] : ["src/report.ts"]),"other.ts"], file, patch:"@@ -1 +1 @@\\\\n+changed "+file};
-          }
         `);
       await route.fulfill({ response, body });
     });
@@ -102,7 +98,6 @@ const assert = require("node:assert/strict");
     const checkFirst = async () => {
       await pane.getByText("Check redirects").waitFor();
       await pane.getByText("Keep the login destination").waitFor();
-      await pane.getByText("src/login.ts").waitFor();
       assert.doesNotMatch(await pane.innerText(), /signup breakdown|referral source|5173|report\.ts|This branch/);
     };
     await select(a);
@@ -137,7 +132,7 @@ const assert = require("node:assert/strict");
     assert.equal((await pane.locator("[data-tauri-drag-region]").first().boundingBox()).height, bar.height);
     const size = el => el.evaluate(node => getComputedStyle(node).fontSize);
     assert.equal(await size(pane.getByText("Check redirects")), "14px");
-    assert.equal(await size(pane.getByText("Project changes, files and terminal")), "13px");
+    assert.equal(await size(pane.getByRole("button", { name: "Terminal", exact: true })), "13px");
     const completed = pane.getByRole("button", { name: /^Completed/ });
     await completed.click();
     await pane.getByText("Check redirects").waitFor({ state: "hidden" });
@@ -148,7 +143,6 @@ const assert = require("node:assert/strict");
     const checkSecond = async () => {
       await pane.getByText("Review the signup breakdown").waitFor();
       await pane.getByText("Group signups by referral source").waitFor();
-      await pane.getByText("src/report.ts").waitFor();
       await previews.getByText(/5173 · report\/channels/).waitFor();
       assert.doesNotMatch(await pane.innerText(), /redirects|login destination|login\.ts|This branch/);
       assert.doesNotMatch(await page.locator("main").innerText(), /signup breakdown|referral source\s*#58|Group signups|5173|src\/report\.ts|Checking totals/);
@@ -204,13 +198,7 @@ const assert = require("node:assert/strict");
     assert.equal(await page.evaluate(() => window.preview), null);
     await button("Stop Review the signup breakdown").click();
     await pane.getByText("Review stopped").waitFor();
-    await pane.getByText("src/report.ts").click();
-    await page.getByText("changed src/report.ts").waitFor();
-    await page.evaluate(() => { window.stale = true; });
-    await button("Refresh changes").click();
-    await page.getByText("No local changes").waitFor();
-    assert.equal(await page.getByText(/changed other/).count(), 0);
-    await button("Close project pane").click();
+    assert.equal(await pane.getByText(/src\/report\.ts|Changed files/).count(), 0);
     await page.reload();
     await select(a);
     assert.equal(await button("Work").getAttribute("aria-expanded"), "false");
@@ -220,7 +208,7 @@ const assert = require("node:assert/strict");
     await pane.getByText("Group signups by referral source").waitFor();
     assert(await pane.evaluate(p => p.scrollWidth === p.clientWidth && p.getBoundingClientRect().right <= innerWidth));
     assert.deepEqual(errors, []);
-    console.log("Passed shared-folder isolation, task and preview controls, a preview in the Browser pane, CI, scoped diff, reload and narrow layout");
+    console.log("Passed shared-folder isolation, task and preview controls, a preview in the Browser pane, CI, reload and narrow layout");
   } finally {
     await browser?.close();
     await server.close();

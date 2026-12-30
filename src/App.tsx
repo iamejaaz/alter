@@ -55,11 +55,9 @@ import SendLater, { WhenPicker } from "./components/SendLater";
 import MediaStrip from "./components/MediaStrip";
 import BrowserPane from "./components/BrowserPane";
 import RunsPanel from "./components/RunsPanel";
-import { shipLabel, shipPrompt } from "./lib/shipPrompt";
-import OpenIn from "./components/OpenIn";
+import OpenIn, { openFileIn } from "./components/OpenIn";
 import AttachmentLabel from "./components/AttachmentLabel";
-import { loadProjectViews } from "./components/ProjectPane";
-import WorkPane, { openProjectChanges, openProjectFile, openProjectTerminal, runInProject, useWorkPanels } from "./components/WorkPane";
+import WorkPane, { openProjectTerminal, runInProject, useWorkPanels } from "./components/WorkPane";
 import { linkedFile, namedFile, type FileRef } from "./lib/fileRef";
 import { passage } from "./lib/passage";
 import { closeProjectShells } from "./lib/projectShell";
@@ -606,10 +604,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
   };
   const freshProjects = useRef(new Set<string>());
   useEffect(() => {
-    const later = setTimeout(() => {
-      void loadSettings();
-      loadProjectViews();
-    }, 1000);
+    const later = setTimeout(() => void loadSettings(), 1000);
     return () => clearTimeout(later);
   }, []);
 
@@ -897,7 +892,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
   const checkpoints = useCheckpoints(activeId);
   const autoWork = useRef({ key: "", open: false });
   if (autoWork.current.key !== draftKey) autoWork.current = { key: draftKey, open: false };
-  if (!narrowSplit && (tasks.length || prKeys.length || active?.edits?.files.length || checkpoints.turns.length)) autoWork.current.open = true;
+  if (!narrowSplit && (tasks.length || prKeys.length || checkpoints.turns.length)) autoWork.current.open = true;
   const workMounted = hasPanel && (work.panels[draftKey] ?? autoWork.current.open);
   const workOpen = workMounted && !artifact && !browserPane && !selectedRoutine;
   const showWork = (open: boolean) => {
@@ -912,19 +907,12 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
   const openFile = useRef<(file?: FileRef) => void>(() => {});
   openFile.current = file => {
     if (!file) return;
-    if (!cwd) return setError("Attach a folder to this chat to open its files here.");
-    openProjectFile(draftKey, cwd, file);
-    showWork(true);
+    if (!cwd) return setError("Attach a folder to this chat to open its files.");
+    openFileIn(cwd, file).catch(e => setError(String(e)));
   };
-  const findFile = useRef(() => {});
-  findFile.current = () => {
-    if (!cwd) return setError("Attach a folder to this chat to open its files here.");
-    openProjectFile(draftKey, cwd);
-    showWork(true);
-  };
-  const openWork = (open: (chatKey: string, cwd: string) => void) => {
+  const openTerminal = () => {
     if (!cwd) return setError("Attach a folder to this chat first.");
-    open(draftKey, cwd);
+    openProjectTerminal(draftKey, cwd);
     showWork(true);
   };
   const openBrowserPane = () => {
@@ -937,7 +925,6 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
   const hideSidebar = sidebarHidden || compactSplit;
   const paneDismissed = useRef(false);
   const browserUsed = useRef(0);
-  const closeProject = useRef<(() => void) | null>(null);
   const closeSharing = useRef<(() => void) | null>(null);
   const sharingNow = useRef(false);
   const followChat = (id: string) => {
@@ -1639,7 +1626,6 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
           paneDismissed.current = true;
           setBrowserPane(false);
         }
-        else if (closeProject.current && view === "chat") closeProject.current();
         else setView("chat");
       }
     };
@@ -5374,7 +5360,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
       toggleSidebar();
       return true;
     }
-    if (id === "allow" || id === "deny" || (["find", "file", "changes", "terminal", "browser", "model", "archive", "aside", "dictate"].includes(id) && !inChat) || (id === "browser" && settings.agentBrowser === false) || (id === "find" && (!activeId || showPalette))) return false;
+    if (id === "allow" || id === "deny" || (["find", "terminal", "browser", "model", "archive", "aside", "dictate"].includes(id) && !inChat) || (id === "browser" && settings.agentBrowser === false) || (id === "find" && (!activeId || showPalette))) return false;
     if (id === "dictate") {
       if (showPalette) return false;
       micToggleRef.current?.();
@@ -5391,9 +5377,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     else if (id === "settings") openSettings();
     else if (id === "next" || id === "previous") openListed(id === "next" ? 1 : -1);
     else if (id === "jump") openListed(1, digit);
-    else if (id === "file") findFile.current();
-    else if (id === "changes") openWork(openProjectChanges);
-    else if (id === "terminal") openWork(openProjectTerminal);
+    else if (id === "terminal") openTerminal();
     else if (id === "browser") openBrowserPane();
     else if (id === "model") document.querySelector<HTMLElement>('button[title="Model and reasoning"]')?.click();
     else if (id === "aside") {
@@ -5462,9 +5446,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
   ] : [
     { id: "switch", label: "Search chats", hint: shortcutHint("search"), section: "Actions", run: () => showCommands(true) },
     ...(active && view === "chat" ? [{ id: "find", label: "Find in chat", hint: shortcutHint("find"), section: "Actions", run: () => setFinding(true) }] : []),
-    ...(cwd && view === "chat" ? [{ id: "file", label: "Find a file", hint: shortcutHint("file"), section: "Actions", run: () => findFile.current() },
-      { id: "changes", label: "Show changes", hint: shortcutHint("changes"), section: "Actions", run: () => openWork(openProjectChanges) },
-      { id: "terminal", label: "Open terminal", hint: shortcutHint("terminal"), section: "Actions", run: () => openWork(openProjectTerminal) }] : []),
+    ...(cwd && view === "chat" ? [{ id: "terminal", label: "Open terminal", hint: shortcutHint("terminal"), section: "Actions", run: openTerminal }] : []),
     ...(view === "chat" && settings.agentBrowser !== false && !browserPane ? [{ id: "browser", label: "Open browser pane", hint: shortcutHint("browser"), section: "Actions", run: openBrowserPane }] : []),
     ...(view === "chat" && active?.messages.some(m => m.role === "user" && !m.hidden) ? [
       { id: "earlier", label: "Go to your previous message", hint: shortcutHint("earlier"), section: "Actions", run: () => jumpPrompt(-1) },
@@ -6956,23 +6938,13 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
         />
       )}
       {workMounted && (
-        <WorkPane goal={active && shownGoal ? { goal: shownGoal, running: activeStreaming && goalRunning(active), ...goalActions } : undefined} closeProject={closeProject} hidden={!workOpen} chatKey={draftKey} key={JSON.stringify([draftKey, cwd])} cwd={cwd} tasks={tasks} onClear={clearTasks}
-          edits={active?.edits?.folder === cwd ? active.edits.files : undefined}
+        <WorkPane goal={active && shownGoal ? { goal: shownGoal, running: activeStreaming && goalRunning(active), ...goalActions } : undefined} hidden={!workOpen} chatKey={draftKey} key={JSON.stringify([draftKey, cwd])} cwd={cwd} tasks={tasks} onClear={clearTasks}
           checkpoints={active ? { chat: active.id, turns: checkpoints.turns, busy: activeStreaming, changed: () => checkpoints.load(active.id) } : undefined}
           commands={worktreeProject?.commands}
-          busy={activeStreaming} routine={routine?.name} onRuns={() => routine && setRunsRoutineId(routine.id)}
-          onShip={(action, clean, where) => {
-            if (active?.side) return setError("A side question can only read. Commit from the main chat.");
-            if (chatMode === "plan" || chatMode === "chat") return setError("This chat cannot change files or run Git in its current mode. Switch to Ask first or Auto, then try again.");
-            void send({ text: shipPrompt(action, clean, where), display: shipLabel(action, clean) });
-          }}
+          routine={routine?.name} onRuns={() => routine && setRunsRoutineId(routine.id)}
           onPreview={settings.agentBrowser === false ? undefined : url => {
             paneDismissed.current = false;
             setBrowserPane(true, url);
-          }}
-          onComment={comment => {
-            setAttachments(list => [...list, { id: newId(), kind: "text", ...comment }]);
-            composerRef.current?.focus();
           }}
           onStop={activeId && active?.taskSnapshot && (!liveRun || liveRun.id === active.taskSnapshot.runId) ? async child => {
             const { runId } = active.taskSnapshot!;

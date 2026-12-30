@@ -32,7 +32,7 @@ pub struct State {
 }
 
 fn read(cwd: &Path, args: &[&str]) -> Result<Vec<u8>, String> {
-    let filters = crate::project_diff::folder_filters(cwd)?;
+    let filters = crate::worktree::folder_filters(cwd)?;
     let mut cmd = command(cwd);
     cmd.env("GIT_CONFIG_COUNT", filters.len().to_string()).env("GIT_OPTIONAL_LOCKS", "0");
     for (index, key) in filters.iter().enumerate() {

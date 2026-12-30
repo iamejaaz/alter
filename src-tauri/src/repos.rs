@@ -14,7 +14,7 @@ const HEAVY: [&str; 13] = [
 type Seen = HashMap<PathBuf, (Instant, Found)>;
 static SEEN: Mutex<Option<Seen>> = Mutex::new(None);
 
-#[derive(Clone, Debug, PartialEq, serde::Serialize)]
+#[derive(Clone, Debug, serde::Serialize)]
 pub struct Repo {
     pub name: String,
     pub folder: PathBuf,
@@ -110,12 +110,6 @@ pub fn find(folder: &Path) -> Result<Found, String> {
     Ok(found)
 }
 
-pub fn forget(folder: &Path) {
-    if let (Ok(root), Some(seen)) = (folder.canonicalize(), SEEN.lock().unwrap_or_else(|e| e.into_inner()).as_mut()) {
-        seen.remove(&root);
-    }
-}
-
 pub fn each<T: Sync, R: Send>(items: &[T], work: impl Fn(&T) -> R + Sync) -> Vec<R> {
     let next = std::sync::atomic::AtomicUsize::new(0);
     let done = Mutex::new(Vec::with_capacity(items.len()));
@@ -152,7 +146,7 @@ fn repositories_are_found_within_limits_and_remembered() {
     assert_eq!(names(find(&root).unwrap()), ["a/b/c", "apps/one", "apps/two"]);
     std::fs::create_dir_all(root.join("sites/new/.git")).unwrap();
     assert_eq!(find(&root).unwrap().repos.len(), 3);
-    forget(&root);
+    SEEN.lock().unwrap().as_mut().unwrap().remove(&root);
     assert_eq!(find(&root).unwrap().repos.len(), 4);
     std::fs::remove_dir_all(root.join("apps/one")).unwrap();
     assert_eq!(names(find(&root).unwrap()), ["a/b/c", "apps/two", "sites/new"]);

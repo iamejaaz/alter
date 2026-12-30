@@ -21,7 +21,7 @@ type Restored = { files: string[]; left: [string, string][] };
 export type PutBackPlan = { from: string[]; files: string[]; left: string[]; busy: boolean };
 
 const storageKey = "alter.undoFolders";
-export const fileCount = (count: number) => `${count} ${count === 1 ? "file" : "files"}`;
+const fileCount = (count: number) => `${count} ${count === 1 ? "file" : "files"}`;
 
 export function restoredNote({ files: done, left }: Restored) {
   const names = left.slice(0, 5).map(([file, why]) => `${file} (${why})`).join(", ");

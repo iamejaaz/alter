@@ -34,6 +34,27 @@ pub(super) fn git(cwd: &Path, args: &[&str]) -> Result<String, String> {
     Ok(String::from_utf8_lossy(&out.stdout).trim_end().to_string())
 }
 
+pub(super) fn folder_filters(cwd: &Path) -> Result<Vec<String>, String> {
+    let listed = command(cwd)
+        .args(["config", "--list", "--name-only", "--show-scope", "-z"])
+        .stdin(Stdio::null())
+        .stderr(Stdio::null())
+        .output()
+        .map_err(|e| e.to_string())?;
+    if !listed.status.success() {
+        return Err("Could not read this folder. Check that it is a Git working folder.".into());
+    }
+    let mut parts = listed.stdout.split(|&b| b == 0);
+    let mut keys = Vec::new();
+    while let (Some(scope), Some(key)) = (parts.next(), parts.next()) {
+        let runs = [&b".clean"[..], b".smudge", b".process", b".required"].iter().any(|end| key.ends_with(end));
+        if (scope == b"local" || scope == b"worktree") && key.starts_with(b"filter.") && runs {
+            keys.push(String::from_utf8(key.to_vec()).map_err(|_| "A Git filter in this folder has a name Alter cannot read.")?);
+        }
+    }
+    Ok(keys)
+}
+
 #[derive(Default)]
 pub(super) struct Start {
     pub branch: Option<String>,
@@ -44,7 +65,6 @@ pub(super) struct Start {
 #[serde(default)]
 pub(super) struct Record {
     pub branch: String,
-    base: String,
     source: PathBuf,
 }
 
@@ -58,10 +78,6 @@ pub(super) fn record(cwd: &Path) -> Record {
 
 pub(super) fn source_folder(cwd: &Path) -> Option<PathBuf> {
     Some(record(cwd).source).filter(|source| source.is_absolute() && source.is_dir())
-}
-
-pub(super) fn started_from(cwd: &Path) -> Option<String> {
-    Some(record(cwd).base).filter(|base| base.starts_with("refs/"))
 }
 
 fn new_branch(cwd: &Path, name: &str) -> Result<(), String> {
@@ -152,8 +168,7 @@ pub(super) fn create(cwd: &Path, base: &Path, start: &Start) -> Result<(String, 
             return Err(error);
         }
     }
-    let base = start.from.clone().or_else(|| git(cwd, &["symbolic-ref", "-q", "HEAD"]).ok()).unwrap_or_default();
-    if let (Some(file), Ok(bytes)) = (note(&path), serde_json::to_vec(&Record { branch: branch.clone(), base, source: cwd.to_owned() })) {
+    if let (Some(file), Ok(bytes)) = (note(&path), serde_json::to_vec(&Record { branch: branch.clone(), source: cwd.to_owned() })) {
         let _ = std::fs::write(file, bytes);
     }
     let selected = if prefix.is_empty() {
@@ -200,10 +215,36 @@ pub struct Starts {
     branches: Vec<String>,
 }
 
+fn default_branches(cwd: &Path) -> Vec<String> {
+    let patterns: Vec<String> = ["refs/remotes/*/", "refs/heads/"]
+        .iter()
+        .flat_map(|root| ["HEAD", "main", "master", "develop"].map(|name| format!("{root}{name}")))
+        .collect();
+    let mut args = vec!["for-each-ref", "--format=%(refname)|%(symref)|"];
+    args.extend(patterns.iter().map(String::as_str));
+    let text = git(cwd, &args).unwrap_or_default();
+    let refs: Vec<(&str, &str)> = text.lines().filter_map(|l| l.strip_suffix('|')?.split_once('|')).collect();
+    let mut found = Vec::new();
+    let mut remotes: Vec<&str> = refs.iter().filter_map(|(name, _)| name.strip_prefix("refs/remotes/")?.rsplit_once('/').map(|r| r.0)).collect();
+    remotes.dedup();
+    for remote in remotes {
+        let of = |name: &str| format!("refs/remotes/{remote}/{name}");
+        match refs.iter().find(|(name, _)| *name == of("HEAD")) {
+            Some((_, target)) if target.starts_with("refs/remotes/") => found.push((*target).to_owned()),
+            _ => found.extend(["main", "master", "develop"].map(of).into_iter().filter(|name| refs.iter().any(|r| r.0 == name))),
+        }
+    }
+    if found.is_empty() {
+        found.extend(refs.iter().map(|r| r.0.to_owned()).filter(|name| name.starts_with("refs/heads/") && name != "refs/heads/HEAD"));
+    }
+    found.dedup();
+    found
+}
+
 fn starts(cwd: &Path) -> Result<Starts, String> {
     git(cwd, &["rev-parse", "--verify", "HEAD"]).map_err(|_| "This repository has no commits yet.")?;
     let listed = git(cwd, &["for-each-ref", "--sort=-committerdate", "--count=80", "--format=%(refname)|%(symref)", "refs/heads", "refs/remotes"])?;
-    let latest: Vec<String> = crate::project_diff::default_branches(cwd).into_iter().filter(|name| name.starts_with("refs/remotes/")).collect();
+    let latest: Vec<String> = default_branches(cwd).into_iter().filter(|name| name.starts_with("refs/remotes/")).collect();
     Ok(Starts {
         current: git(cwd, &["branch", "--show-current"]).ok().filter(|name| !name.is_empty()),
         branches: listed.lines().filter_map(|l| l.strip_suffix('|')).filter(|name| !latest.iter().any(|l| l == name)).map(str::to_owned).collect(),
@@ -298,6 +339,7 @@ fn a_failed_worktree_leaves_nothing_behind() {
     std::fs::write(repo.join(".git/info/attributes"), "* filter=broken\n").unwrap();
     git(&repo, &["config", "filter.broken.smudge", "false"]).unwrap();
     git(&repo, &["config", "filter.broken.required", "true"]).unwrap();
+    assert_eq!(folder_filters(&repo).unwrap(), ["filter.broken.smudge", "filter.broken.required"]);
     assert!(create(&repo, &base, &Start::default()).is_err());
     assert_eq!(git(&repo, &["branch", "--list", "alter/*"]).unwrap(), "");
     assert_eq!(git(&repo, &["worktree", "list", "--porcelain"]).unwrap().matches("worktree ").count(), 1);
@@ -327,7 +369,6 @@ fn a_worktree_can_start_from_the_newest_remote_code_on_a_named_branch() {
     assert_eq!(branch, "fix/print-bug");
     assert!(folder.file_name().unwrap().to_str().unwrap().starts_with("fix-print-bug-"));
     assert_eq!(std::fs::read_to_string(folder.join("file")).unwrap(), "newest");
-    assert_eq!(started_from(folder).as_deref(), Some("refs/remotes/origin/develop"));
     assert_eq!((source_folder(folder), source_folder(&repo)), (Some(repo.clone()), None));
     assert!(git(folder, &["rev-parse", "@{upstream}"]).is_err());
     assert_eq!(git(&repo, &["log", "-1", "--format=%s", "develop"]).unwrap(), "old");
@@ -344,4 +385,15 @@ fn a_worktree_can_start_from_the_newest_remote_code_on_a_named_branch() {
     assert_eq!(std::fs::read_dir(base.join("alter")).unwrap().count(), count);
     let (local, _) = start("other", "refs/heads/develop").unwrap();
     assert_eq!(std::fs::read_to_string(Path::new(&local).join("file")).unwrap(), "old");
+}
+
+#[test]
+fn a_filter_name_alter_cannot_read_is_refused() {
+    let dir = tempfile::tempdir().unwrap();
+    git(dir.path(), &["init", "-q"]).unwrap();
+    assert!(folder_filters(dir.path()).unwrap().is_empty());
+    let mut config = std::fs::read(dir.path().join(".git/config")).unwrap();
+    config.extend(b"[filter \"a\xff\"]\n\tclean = cat\n");
+    std::fs::write(dir.path().join(".git/config"), config).unwrap();
+    assert!(folder_filters(dir.path()).is_err());
 }
