@@ -295,7 +295,7 @@ fn create(base: &Path, title: &str) -> Result<PathBuf, String> {
 const NO_SKILLS: &str = "This repository has no skills folder, so it is not a plugin.";
 
 fn update(dir: &Path) -> Result<(), String> {
-    git(dir, &["fetch", "--depth", "1", "origin"])?;
+    git(dir, &["fetch", "--depth", "1", "origin", "HEAD"])?;
     if git(dir, &["cat-file", "-t", "FETCH_HEAD:skills"]).ok().as_deref() != Some("tree") {
         return Err(NO_SKILLS.into());
     }
@@ -466,6 +466,7 @@ mod tests {
 
         std::fs::rename(repo.join("moved"), repo.join("skills")).unwrap();
         std::fs::write(repo.join("skills/one/SKILL.md"), "two").unwrap();
+        git(&repo, &["branch", "-m", "renamed"]).unwrap();
         commit();
         update(&dir).unwrap();
         assert_eq!(std::fs::read_to_string(dir.join("skills/one/SKILL.md")).unwrap(), "two");
