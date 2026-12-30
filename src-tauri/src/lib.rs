@@ -1338,9 +1338,46 @@ fn chat_event(line: &str) -> ChatEvent {
     ChatEvent::Idle
 }
 
-fn error_body(text: &str, most: usize) -> &str {
-    let most = if text.trim_start().starts_with(['{', '[']) { most.max(8000) } else { most };
-    text.char_indices().nth(most).map_or(text, |(at, _)| &text[..at])
+fn error_body(text: &str, most: usize) -> String {
+    if text.chars().nth(most).is_none() { return text.into(); }
+    let short = |value: &serde_json::Value| match value {
+        serde_json::Value::String(text) => Some(error_body(text, most).into()),
+        serde_json::Value::Number(_) => Some(value.clone()),
+        _ => None,
+    };
+    let pick = |from: &serde_json::Value| ["message", "detail", "type", "code", "status"].into_iter()
+        .filter_map(|key| Some((key.to_owned(), short(from.get(key)?)?))).collect::<serde_json::Map<_, _>>();
+    let said = |map: &serde_json::Map<String, serde_json::Value>| map.contains_key("message") || map.contains_key("detail");
+    let body: serde_json::Value = serde_json::from_str(text).unwrap_or_default();
+    let first = body.get(0).unwrap_or(&body);
+    let mut out = pick(first);
+    if let Some(error) = first.get("error") {
+        let mut inner = pick(error);
+        if let Some(raw) = error.pointer("/metadata/raw").and_then(short) {
+            inner.insert("metadata".into(), serde_json::json!({ "raw": raw }));
+        }
+        if let Some(text) = short(error) {
+            out.insert("error".into(), text);
+        } else if said(&inner) || inner.contains_key("metadata") {
+            out.insert("error".into(), inner.into());
+        }
+    }
+    if said(&out) || out.contains_key("error") { return serde_json::Value::from(out).to_string(); }
+    text.chars().take(most).collect()
+}
+
+#[test]
+fn a_long_provider_error_keeps_its_sentence_only() {
+    let long = "payment context window 404 ".repeat(60);
+    let read = |body: serde_json::Value| error_body(&body.to_string(), 400);
+    let echoed = read(serde_json::json!({"error": {"details": long, "message": "Your balance is too low.", "code": 402}}));
+    assert_eq!(serde_json::from_str::<serde_json::Value>(&echoed).unwrap(), serde_json::json!({"error": {"message": "Your balance is too low.", "code": 402}}));
+    let raw = serde_json::json!({"error": {"message": "Bad model", "input": long}}).to_string();
+    let nested = read(serde_json::json!([{"error": {"message": "Provider returned error", "metadata": {"raw": raw}}}]));
+    assert!(nested.contains("Bad model") && !nested.contains("payment"));
+    assert_eq!(read(serde_json::json!({"detail": [{"input": long}]})).chars().count(), 400);
+    assert_eq!(error_body(&long, 400).chars().count(), 400);
+    assert_eq!(error_body("short", 400), "short");
 }
 
 #[tauri::command]
