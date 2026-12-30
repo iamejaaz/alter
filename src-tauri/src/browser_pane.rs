@@ -912,4 +912,29 @@ mod tests {
         crate::pane_link::stop(Some(id));
         assert!(!crate::pane_link::live(tab.get_target_id()));
     }
+
+    #[test]
+    #[ignore = "requires a local Chromium executable in ALTER_TEST_CHROME"]
+    fn the_pane_hears_of_downloads() {
+        let folder = tempfile::tempdir().unwrap();
+        let options = headless_chrome::LaunchOptions::default_builder()
+            .path(Some(std::env::var_os("ALTER_TEST_CHROME").unwrap().into()))
+            .build().unwrap();
+        let browser = Browser::new(options).unwrap();
+        let tab = browser.new_tab().unwrap();
+        let page = browser.get_ws_url().split("browser/").next().unwrap().to_owned() + "page/" + tab.get_target_id();
+        let frames = Arc::new(Mutex::new(Vec::new()));
+        let seen = frames.clone();
+        let (id, _) = stream(&tab, &page, 500., 700., None, false, move |frame| if frame.is_object() { seen.lock().unwrap().push(frame) }).unwrap();
+        crate::pane_link::call(tab.get_target_id(), "Page.setDownloadBehavior", serde_json::json!({"behavior": "allow", "downloadPath": folder.path()})).unwrap().unwrap();
+        text(&tab, "document.body.innerHTML = '<a download=report.txt href=\"data:text/plain,ready\">Get</a>'; document.querySelector('a').click(); ''").unwrap();
+        assert!((0..100).any(|_| {
+            std::thread::sleep(Duration::from_millis(30));
+            frames.lock().unwrap().len() == 2
+        }), "{:?}", frames.lock().unwrap());
+        let shown = |state: &str| serde_json::json!({"download": "report.txt", "state": state});
+        assert_eq!(*frames.lock().unwrap(), [shown("inProgress"), shown("completed")]);
+        assert!(folder.path().join("report.txt").exists());
+        crate::pane_link::stop(Some(id));
+    }
 }

@@ -141,6 +141,7 @@ fn run(
     let mut next = 0u64;
     let mut waiting: HashMap<u64, Reply> = HashMap::new();
     let mut unanswered: Option<(Instant, Value)> = None;
+    let mut downloads: HashMap<String, Value> = HashMap::new();
     while alive.load(Ordering::Relaxed) {
         if let Some((_, open)) = unanswered.take_if(|(since, _)| since.elapsed() > Duration::from_secs(1)) {
             question.lock().unwrap_or_else(|e| e.into_inner()).open = Some(open.clone());
@@ -191,6 +192,14 @@ fn run(
             }
             drop(question);
             (frame.lock().unwrap_or_else(|e| e.into_inner()))(Value::Null);
+        } else if message["method"] == "Page.downloadWillBegin" {
+            let name = message["params"]["suggestedFilename"].take();
+            downloads.insert(message["params"]["guid"].as_str().unwrap_or_default().to_owned(), name.clone());
+            (frame.lock().unwrap_or_else(|e| e.into_inner()))(json!({"download": name, "state": "inProgress"}));
+        } else if message["method"] == "Page.downloadProgress" && message["params"]["state"] != "inProgress" {
+            if let Some(name) = downloads.remove(message["params"]["guid"].as_str().unwrap_or_default()) {
+                (frame.lock().unwrap_or_else(|e| e.into_inner()))(json!({"download": name, "state": message["params"]["state"]}));
+            }
         } else if let Some(reply) = message["id"].as_u64().and_then(|id| waiting.remove(&id)) {
             let _ = reply.send(match message.get("error") {
                 Some(error) => Err(error["message"].as_str().unwrap_or("The browser refused the command.").to_owned()),

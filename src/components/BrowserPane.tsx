@@ -63,6 +63,8 @@ const originOf = (url: string) => {
   try { return /^https?:/.test(url) ? new URL(url).origin : ""; } catch { return ""; }
 };
 
+type Download = { download: string; state: "inProgress" | "completed" | "canceled" };
+
 export default function BrowserPane({ onClose, onAttach, first, agentUsed }: { onClose: () => void; onAttach: (files: File[]) => void; first: { current?: string }; agentUsed: { current: number } }) {
   const [shot, setShot] = useState<Shot | null>(null);
   const [icons, setIcons] = useState<Record<string, string>>({});
@@ -82,6 +84,13 @@ export default function BrowserPane({ onClose, onAttach, first, agentUsed }: { o
   }, [shot?.tabs]);
   const [state, setState] = useState<"loading" | "live" | "off" | "empty" | "error">("loading");
   const [error, setError] = useState("");
+  const [download, setDownload] = useState<Download | null>(null);
+  const downloadAt = useRef(0);
+  useEffect(() => {
+    if (!download || download.state === "inProgress") return;
+    const timer = window.setTimeout(() => setDownload(null), 10000);
+    return () => window.clearTimeout(timer);
+  }, [download]);
   const [actError, setActError] = useState<{ message: string; address?: string; load?: object; page?: string } | null>(null);
   const addressRef = useRef<HTMLInputElement>(null);
   const closedTab = useRef("");
@@ -215,9 +224,13 @@ export default function BrowserPane({ onClose, onAttach, first, agentUsed }: { o
       if (document.hidden) return;
       setPhoneWidth(Math.min(PHONE.width, view.clientWidth, Math.floor(view.clientHeight * PHONE.width / PHONE.height)));
       const page = phone ? PHONE : { width: view.clientWidth, height: view.clientHeight };
-      const frames = new Channel<string | PageQuestion | null>();
+      const frames = new Channel<string | PageQuestion | Download | null>();
       frames.onmessage = frame => {
         if (closed || !imgRef.current) return;
+        if (frame && typeof frame === "object" && "download" in frame) {
+          if (frame.state === "inProgress") downloadAt.current = Date.now();
+          return setDownload(frame);
+        }
         if (typeof frame !== "string") {
           setQuestion(frame);
           if (!frame) restream.current?.();
@@ -358,7 +371,12 @@ export default function BrowserPane({ onClose, onAttach, first, agentUsed }: { o
     setActError(null);
     await settle();
     if (loadingNow.current !== next) return;
-    const error = await invoke("pane_navigate", { target: next.target, action: "open", url }).then(() => "", e => String(e));
+    const from = Date.now();
+    let error = await invoke("pane_navigate", { target: next.target, action: "open", url }).then(() => "", e => String(e));
+    if (error.includes("ERR_ABORTED")) {
+      await new Promise(resolve => window.setTimeout(resolve, 200));
+      if (downloadAt.current >= from) error = "";
+    }
     if (loadingNow.current !== next) return;
     if (error) setActError({ message: loadError(error.replace(/^Error:\s*/, "")), address: url, load: next });
     loaded.current = next;
@@ -774,8 +792,8 @@ export default function BrowserPane({ onClose, onAttach, first, agentUsed }: { o
           </div>
         )}
       </div>
-      <p className={`shrink-0 border-t border-[var(--bd-soft)] px-3 py-1.5 text-xs ${lineError ? "text-[var(--danger)]" : "text-[var(--txt-faint)]"}`}>
-        {lineError || (picking ? "Click a part of the page to add it to your message. Escape stops." : state === "live" && phone ? "Phone size, 390 × 844. Reload if the site has a separate phone version." : state === "live" ? "Click the page to type, select or scroll. Shift + Tab returns to the toolbar." : "Live view of the agent browser.")}
+      <p className={`shrink-0 border-t border-[var(--bd-soft)] px-3 py-1.5 text-xs [overflow-wrap:anywhere] ${lineError ? "text-[var(--danger)]" : "text-[var(--txt-faint)]"}`}>
+        {lineError || (download ? `${{ inProgress: "Downloading", completed: "Downloaded", canceled: "Download stopped:" }[download.state]} ${download.download}` : picking ? "Click a part of the page to add it to your message. Escape stops." : state === "live" && phone ? "Phone size, 390 × 844. Reload if the site has a separate phone version." : state === "live" ? "Click the page to type, select or scroll. Shift + Tab returns to the toolbar." : "Live view of the agent browser.")}
       </p>
     </ResizablePane>
   );
