@@ -877,6 +877,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
   const readingFiles = fileReads[draftKey] ?? 0;
   const [attachments, setAttachments] = useState<Attachment[]>([]);
   const [dropping, setDropping] = useState(false);
+  const dragged = useRef<EventTarget | null>(null);
   const [browserPaneChat, setBrowserPaneChat] = useState<string | null>(null);
   const browserPane = browserPaneChat === draftKey;
   const firstPage = useRef<string>();
@@ -5750,6 +5751,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
         onDragEnter={(e) => {
           if (!Array.from(e.dataTransfer.types).includes("Files")) return;
           e.preventDefault();
+          dragged.current = e.target;
           setDropping(true);
         }}
         onDragOver={(e) => {
@@ -5762,7 +5764,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
           const area = e.currentTarget.getBoundingClientRect();
           const inside = e.relatedTarget ? e.currentTarget.contains(e.relatedTarget as Node)
             : e.clientX > area.left && e.clientX < area.right && e.clientY > area.top && e.clientY < area.bottom;
-          if (!inside) setDropping(false);
+          if (!inside || e.target === dragged.current) setDropping(false);
         }}
         onDrop={(e) => {
           const { files, folders } = splitFolders(e.dataTransfer.items);
