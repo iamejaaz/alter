@@ -36,6 +36,10 @@ verify_app() {
   info=$(codesign -dv --verbose=4 "$1" 2>&1)
   grep -Fx 'Identifier=com.ejaaz.alter' <<< "$info"
   grep -E '^Sealed Resources version=2 ' <<< "$info"
+  local right
+  for right in com.apple.security.device.audio-input com.apple.security.automation.apple-events; do
+    [[ $(codesign -d --entitlements - --xml "$1" 2>/dev/null | plutil -extract "${right//./\\.}" raw -o - -) == true ]]
+  done
   case "$MAC_SIGNING_MODE" in
     adhoc) grep -Fx 'Signature=adhoc' <<< "$info" ;;
     developer-id)
