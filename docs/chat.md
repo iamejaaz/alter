@@ -411,7 +411,7 @@ Uncommitted changes and untracked files stay in the source folder. Alter keeps t
 
 When you delete a chat, Alter offers to remove its worktree too. It also offers this when you archive a chat and nothing in the worktree exists only there. **Settings → General → Worktrees** lists every worktree with its size, its chats and what would be lost, and removes them one by one or all the ones with nothing to lose. Nothing is removed without a question.
 
-- A worktree with uncommitted or new files, an unfinished merge or rebase, commits on no branch, or another repository inside is never removed. Alter says why and keeps it.
+- A worktree with uncommitted or new files, an unfinished merge or rebase, commits on no branch, submodules that were set up, or another repository inside is never removed. Alter says why and keeps it.
 - If its commits exist only on its own branch, the branch stays in the repository. Otherwise Alter deletes the branch it made too. A branch you made yourself always stays.
 - Files that Git ignores, such as `.env`, go with the worktree. The question names them.
 - A worktree where a chat is working, or whose repository was moved, cannot be removed there.

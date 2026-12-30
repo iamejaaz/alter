@@ -96,6 +96,7 @@ fn inspect(path: &Path) -> Result<State, String> {
     state.keeps_branch = !state.branch.is_empty() && (state.commits > 0 || record(path).branch != state.branch);
     let pending = UNFINISHED.iter().any(|name| git(path, &["rev-parse", "--git-path", name]).is_ok_and(|file| path.join(file).exists()));
     let inner = crate::repos::below(path, &crate::repos::Limits { depth: 6, folders: 20_000, time: Duration::from_secs(5), hidden: true });
+    let submodules = git(path, &["rev-parse", "--git-path", "modules"]).is_ok_and(|dir| path.join(dir).exists());
     let locked = git(path, &["rev-parse", "--git-path", "locked"]).is_ok_and(|file| path.join(file).exists());
     state.problem = if state.changes > 0 {
         None
@@ -103,6 +104,8 @@ fn inspect(path: &Path) -> Result<State, String> {
         Some("A merge or rebase is not finished here.".into())
     } else if state.branch.is_empty() && state.commits > 0 {
         Some("It has commits that are on no branch.".into())
+    } else if submodules {
+        Some("It has submodules, and Git does not remove such a worktree by itself. You can remove it in a terminal with git worktree remove --force.".into())
     } else if !inner.repos.is_empty() {
         Some("It has another Git repository inside.".into())
     } else if inner.cut {
@@ -286,6 +289,25 @@ mod tests {
         git(&lab.repo, &["worktree", "add", "-q", outside.to_str().unwrap()]).unwrap();
         assert!(remove(&lab.root, &outside).is_err() && outside.join("file").exists());
         assert!(remove(&lab.root, &lab.root).is_err() && lab.root.exists());
+    }
+
+    #[test]
+    fn a_worktree_with_submodules_says_why_it_stays() {
+        let lab = lab();
+        let library = lab.repo.with_extension("library");
+        fs::create_dir(&library).unwrap();
+        git(&library, &["init", "-q"]).unwrap();
+        commit(&library, "code");
+        let allow = ["-c", "protocol.file.allow=always"];
+        git(&lab.repo, &[&allow[..], &["submodule", "--quiet", "add", library.to_str().unwrap(), "vendor/lib"]].concat()).unwrap();
+        commit(&lab.repo, "with library");
+        let (path, _) = lab.tree();
+        assert!(inspect(&path).unwrap().problem.is_none());
+        git(&path, &[&allow[..], &["submodule", "--quiet", "update", "--init"]].concat()).unwrap();
+        assert!(inspect(&path).unwrap().problem.unwrap().contains("submodules"));
+        assert!(remove(&lab.root, &path).unwrap_err().contains("submodules"));
+        let (path, _) = lab.tree();
+        remove(&lab.root, &path).unwrap();
     }
 
     #[test]
