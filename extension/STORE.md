@@ -86,7 +86,7 @@ All three statements are true: the data is not sold, not used for anything but t
 
 The reviewer needs the desktop app and a connection to an AI provider. The field can have 500 characters. Give a test key with a low spending limit in the Password field of the console, never in this file.
 
-> 1. Install and open https://alter.frappe.page. Mac: System Settings, Privacy & Security, Open Anyway. Windows: More info, Run anyway.
+> 1. Install the app: https://alter.frappe.page. Mac: System Settings, Privacy & Security, Open Anyway. Windows: More info, Run anyway.
 > 2. In the app: Settings, Connections, Custom API, Other. URL https://openrouter.ai/api/v1, key: the Password. Find models, pick one, Save.
 > 3. Extension page: Agree and connect. Same code? Allow in the app, then Connect.
 > 4. On https://example.com click the Alter icon and send "What is this page?"
