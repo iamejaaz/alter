@@ -2054,8 +2054,10 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     if (/\bgithub\b|\bgh auth\b/i.test(raw)) return "GitHub needs authentication. Check your GitHub sign-in and repository access, then retry.";
     if (/\bgitlab\b/i.test(raw)) return "GitLab needs authentication. Check your GitLab sign-in and project access, then retry.";
     if (/\b(mcp|connector|tool)\b/i.test(raw)) return "A tool needs authentication. Check the tool’s connection, then retry.";
+    if (/not allowed for this organization/i.test(raw)) return humanizeError(raw, target);
     if (target.apiKey) return "Authentication failed. Check the API key for this connection in Settings.";
     const status = account && await checkLogin(account);
+    if (isCodexUrl(target.baseUrl) && /unexpected status 401\b.*\burl: https:\/\/(api\.openai|chatgpt)\.com\//is.test(raw)) return loginError(target.baseUrl);
     if (/access token could not be refreshed|(log out and sign|try signing) in again|run \/login|\boauth (access token|token|session)( has| is| was)?( been)? (expired|invalid|revoked)\b/i.test(raw)) return loginError(target.baseUrl);
     if (status?.installed && status.signedIn === false) return loginError(target.baseUrl);
     return "Authentication failed. Check the service used in the last step and its connection, then retry.";
