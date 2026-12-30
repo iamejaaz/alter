@@ -72,8 +72,8 @@ export const olderOf = (chat: Conversation, before: number, live?: string) => {
   return pageOf(said, Math.min(before, said.length));
 };
 
-export function phoneViewOf({ chat, cards, running, step = "", error = "", notice = "", live, connected, mode }: {
-  chat: Conversation; cards: PhoneCard[]; running: boolean; step?: string; error?: string; notice?: string; live?: string; connected: boolean; mode: Mode;
+export function phoneViewOf({ chat, cards, running, step = "", error = "", notice = "", live, connected, mode, forced = false }: {
+  chat: Conversation; cards: PhoneCard[]; running: boolean; step?: string; error?: string; notice?: string; live?: string; connected: boolean; mode: Mode; forced?: boolean;
 }) {
   const said = saidIn(chat, live);
   const asked = chat.messages.filter(m => m.role === "user" && !m.hidden).pop();
@@ -82,7 +82,7 @@ export function phoneViewOf({ chat, cards, running, step = "", error = "", notic
   const stopped = last?.stopped || !!last && !last.peer && !last.handoff && (last.role !== "assistant" || !last.content);
   const problem = error || failed;
   return {
-    chat: chat.id, title: chat.title, mode, running, run: running ? chat.activeRun?.id ?? "" : "", step: running ? stepWords(step).slice(0, 200) : "",
+    chat: chat.id, title: chat.title, mode, forced, running, run: running ? chat.activeRun?.id ?? "" : "", step: running ? stepWords(step).slice(0, 200) : "",
     notice: notice || (!running && !error && !failed && stopped ? "Stopped." : ""), error: problem === FOLDER_GONE ? FOLDER_GONE_PHONE : problem,
     blocked: connected ? "" : "The connection of this chat was removed. Open Alter on your Mac and choose another one.",
     queued: [

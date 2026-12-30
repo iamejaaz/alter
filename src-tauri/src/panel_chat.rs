@@ -340,7 +340,7 @@ fn view(raw: &Value, who: Who) -> (Value, Vec<Card>, Vec<(u64, Value)>) {
     let mut cards = Vec::new();
     let (most, room) = if who == Who::Phone { (PHONE_MESSAGES, PHONE_TEXT) } else { (MESSAGES, VIEW_TEXT) };
     let mut base = if who == Who::Phone {
-        let mut base = pick(raw, &["title", "mode", "run", "step", "notice", "error", "blocked"], &["running"]);
+        let mut base = pick(raw, &["title", "mode", "run", "step", "notice", "error", "blocked"], &["running", "forced"]);
         base.insert("queued".into(), raw["queued"].as_array().into_iter().flatten().map(|item| Value::from(pick(item, &["text", "req"], &[]))).collect());
         let (shown, kept): (Vec<Value>, Vec<Card>) = raw_asks.map(phone_card).unzip();
         cards = kept;

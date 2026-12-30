@@ -75,6 +75,7 @@ class Talk(val chat: String) {
     var rev = 0L
     var title = ""
     var mode = ""
+    var forced = false
     var running = false
     var run = ""
     var step = ""
@@ -105,6 +106,7 @@ class Talk(val chat: String) {
         f.optJSONObject("base")?.let { b ->
             title = b.optString("title").ifBlank { "New chat" }
             mode = b.optString("mode")
+            forced = b.optBoolean("forced")
             running = b.optBoolean("running")
             run = b.word("run")
             step = b.word("step")

@@ -35,13 +35,14 @@ export function createPhone(now: () => PhoneApp) {
     const mode = now().mode(chat);
     return now().askFirst && (mode === "auto" || mode === "edits") ? "ask" : mode;
   };
+  const forced = (chat: Conversation) => modeOf(chat) !== now().mode(chat);
   const connected = (chat: Conversation) => now().connections.some(c => !chat.connectionId || c.id === chat.connectionId);
   const known = (chats: string[]) => invoke("panel_known", { chats, who: "phone" });
 
   const seen = (chat: Conversation) => {
     const app = now();
     const job = app.jobs[chat.id];
-    return [chat, app.asks[chat.id], job?.step, job?.thinking, app.running(chat.id), app.live(chat.id), connected(chat), app.errors[chat.id], app.notices[chat.id], modeOf(chat)];
+    return [chat, app.asks[chat.id], job?.step, job?.thinking, app.running(chat.id), app.live(chat.id), connected(chat), app.errors[chat.id], app.notices[chat.id], modeOf(chat), forced(chat)];
   };
   const view = (chat: Conversation) => {
     const app = now();
@@ -49,7 +50,7 @@ export function createPhone(now: () => PhoneApp) {
     const job = app.jobs[id];
     return phoneViewOf({
       chat, cards: (app.asks[id] ?? []).map(ask => phoneCardOf(ask, askId(ask), app.folder(id))), running: app.running(id), live: app.live(id),
-      step: job?.thinking ? "Thinking" : job?.step, error: app.errors[id], notice: app.notices[id], connected: connected(chat), mode: modeOf(chat),
+      step: job?.thinking ? "Thinking" : job?.step, error: app.errors[id], notice: app.notices[id], connected: connected(chat), mode: modeOf(chat), forced: forced(chat),
     });
   };
   const stateOf = (chat: Conversation) => {

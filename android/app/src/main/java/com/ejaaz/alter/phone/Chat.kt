@@ -499,7 +499,7 @@ class ChatScreen(app: Main, val chat: String) : Screen(app) {
         }
     }
 
-    private fun modes() = modeSheet(app, talk?.mode ?: "", "To change this, open the chat in Alter on your Mac.")
+    private fun modes() = modeSheet(app, talk?.mode ?: "", if (talk?.forced == true) "Your Mac asks before each step when you write from your phone. You can change this in Alter on your Mac: Settings, Remote control." else "To change this, open the chat in Alter on your Mac.")
 
     private fun message(p: Int): Msg? {
         val i = when (val l = lines.getOrNull(p)) {
