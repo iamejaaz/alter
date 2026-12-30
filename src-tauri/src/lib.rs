@@ -2531,10 +2531,11 @@ async fn complete(
         });
         let resp = with_api_key(client.post(&url), &api_key).json(&body).timeout(std::time::Duration::from_secs(120)).send().await.map_err(|e| e.to_string())?;
         let status = resp.status();
-        let v: serde_json::Value = resp.json().await.map_err(|e| format!("HTTP {status}: {e}"))?;
+        let text = resp.text().await.map_err(|e| format!("HTTP {status}: {e}"))?;
         if !status.is_success() {
-            return Err(format!("HTTP {status}: {}", v["error"]["message"].as_str().unwrap_or("Request failed.")));
+            return Err(format!("HTTP {} — {}", status.as_u16(), error_body(&text, &api_key, 400)));
         }
+        let v: serde_json::Value = serde_json::from_str(&text).map_err(|e| format!("HTTP {status}: {e}"))?;
         v["choices"][0]["message"]["content"]
             .as_str()
             .map(|s| s.to_string())
