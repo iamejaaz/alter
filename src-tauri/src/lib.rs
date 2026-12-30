@@ -5219,7 +5219,7 @@ fn attachment_path(app: &tauri::AppHandle, id: &str) -> Result<std::path::PathBu
     storage_file(dir.join(id))
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn save_attachment(app: tauri::AppHandle, id: String, data_url: String) -> Result<(), String> {
     replace_storage_file(&attachment_path(&app, &id)?, data_url.as_bytes())
 }
