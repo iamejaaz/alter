@@ -42,6 +42,7 @@ import { useApps } from "./lib/apps";
 import type { ConnectionForm, SettingsTab } from "./components/SettingsPanel";
 import { CopyIconButton, messageAction } from "./components/CopyButton";
 import { isDrawn } from "./lib/drawing";
+import { loadColours } from "./components/Markdown";
 import LiveAnswer from "./components/LiveAnswer";
 import { closeLive, forgetLive, liveAnswer, subscribe as onLiveText, withAnswer, writeLive } from "./lib/liveText";
 import ImportChats from "./components/ImportChats";
@@ -80,7 +81,7 @@ import MentionMenu, { mentionKey } from "./components/MentionMenu";
 import { copyFile, dataUrlOf, folderAttachment, isPhoto, smallerImage, splitFolders } from "./lib/attachFiles";
 import { loadDraftFiles, pastedText, saveDraftFiles } from "./lib/draftFiles";
 import Logo from "./components/Logo";
-import ArtifactPanel, { Artifact as ArtifactType } from "./components/ArtifactPanel";
+import type { Artifact as ArtifactType } from "./components/ArtifactPanel";
 import CommandPalette, { Command } from "./components/CommandPalette";
 import { Chevron, IconArrowUp, IconChevronRight, IconClock, IconClose, IconExternal, IconEye, IconFolder, IconFolderOpen, IconSettings, IconGlobe, IconWork, IconPaperclip, IconPencil, IconPlus, IconReload, IconFork } from "./components/Icons";
 
@@ -473,6 +474,8 @@ import UsageDialog from "./components/UsageDialog";
 
 const loadSettings = () => import("./components/SettingsPanel");
 const SettingsPanel = lazy(loadSettings);
+const loadArtifact = () => import("./components/ArtifactPanel");
+const ArtifactPanel = lazy(loadArtifact);
 
 const ANSWERED = "The provider answered a status check.";
 
@@ -614,7 +617,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
   };
   const freshProjects = useRef(new Set<string>());
   useEffect(() => {
-    const later = setTimeout(() => void loadSettings(), 1000);
+    const later = setTimeout(() => { void loadSettings(); void loadArtifact(); void loadColours(); }, 1000);
     return () => clearTimeout(later);
   }, []);
 
@@ -7196,10 +7199,10 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
           }}
         />
       )}
-      {artifact && <ArtifactPanel artifact={artifact} onClose={() => {
+      {artifact && <Suspense fallback={null}><ArtifactPanel artifact={artifact} onClose={() => {
         setArtifact(null);
         panelToggle.current?.focus();
-      }} />}
+      }} /></Suspense>}
       {browserPane && !artifact && (
         <BrowserPane first={firstPage} agentUsed={browserUsed} onAttach={files => {
           void onFiles(files);

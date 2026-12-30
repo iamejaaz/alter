@@ -7,7 +7,6 @@ import { showDrawing } from "../lib/drawing";
 import { mathAsSource } from "../lib/passage";
 import { marked } from "marked";
 import DOMPurify from "dompurify";
-import hljs from "highlight.js/lib/common";
 
 marked.use({
   breaks: true,
@@ -56,6 +55,8 @@ const languageOf = (code: Element) => code.className.match(/language-(\S+)/)?.[1
 const languageLabel = (language: string) => language.replace(/^plaintext$/, "");
 const hasMath = /\$|\\[([]/;
 let drawMath: typeof import("../lib/math").drawMath | undefined;
+let hljs: typeof import("highlight.js/lib/common").default | undefined;
+export const loadColours = async () => { hljs = (await import("highlight.js/lib/common")).default; };
 const loadMath = async () => { ({ drawMath } = await import("../lib/math")); };
 
 const parsed = new Map<string, string>();
@@ -162,12 +163,13 @@ function Block({ raw, links, heading, tail, onGrow }: { raw: string; links: stri
   useLayoutEffect(() => {
     const root = ref.current;
     if (!root) return;
+    const paint = () => root.querySelectorAll<HTMLElement>('pre code[class*="language-"]:not([data-highlighted])').forEach(code => hljs?.highlightElement(code));
+    if (hljs) paint();
+    else if (root.querySelector('pre code[class*="language-"]')) void loadColours().then(paint, () => {});
     root.querySelectorAll("pre code").forEach((block, idx) => {
       const el = block as HTMLElement;
-      if (el.dataset.highlighted) return;
       const given = languageOf(el);
-      if (given) hljs.highlightElement(el);
-      else el.classList.add("hljs");
+      el.classList.add("hljs");
       const pre = el.parentElement;
       if (!pre || pre.parentElement?.classList.contains("code-box")) return;
       const box = document.createElement("div");
