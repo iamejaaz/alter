@@ -39,8 +39,16 @@ export function stepTitle(ask: ToolAsk): string {
   return end(...STEPS[tool] ?? [`use ${tool.replace(/_/g, " ")} on`, `use ${tool.replace(/_/g, " ")} in`]);
 }
 
-export const plainText = (text: string) =>
-  text.replace(/\r\n/g, "\n").replace(/(?![\n\t ])[\p{C}\p{Z}\p{Default_Ignorable_Code_Point}\u2800]/gu, c => `\\u{${c.codePointAt(0)!.toString(16).toUpperCase()}}`);
+const HIDDEN = /(?![\n\t ])[\p{C}\p{Z}\p{Default_Ignorable_Code_Point}\u2800]/gu;
+const codeOf = (c: string) => `\\u{${c.codePointAt(0)!.toString(16).toUpperCase()}}`;
+export const plainText = (text: string) => text.replace(/\r\n/g, "\n").replace(HIDDEN, codeOf);
+
+const EMOJI = /(?!\p{C})\p{Extended_Pictographic}\uFE0F?\p{Emoji_Modifier}?/u.source;
+const VIRAMA = /[\u094D\u09CD\u0A4D\u0ACD\u0B4D\u0BCD\u0C4D\u0CCD\u0D4D\u0DCA]/.source;
+const JOINED = [`${EMOJI}(?:\\u200D${EMOJI})*`, "[0-9#*]\\uFE0F\\u20E3", `${VIRAMA}[\\u200C\\u200D](?=\\p{L})`, "(?!\\p{C})\\p{Script=Arabic}\\u200C(?=\\p{Script=Arabic})"].join("|");
+const JOINED_OR_HIDDEN = new RegExp(`(${JOINED})|${HIDDEN.source}`, "gu");
+export const cardText = (text: string, prose = false) =>
+  text.replace(/\r\n/g, "\n").replace(JOINED_OR_HIDDEN, (c, joined) => joined || (prose && /[\u00A0\u202F\u3000]/.test(c)) ? c : codeOf(c));
 
 export const placeNote = ({ places }: ToolAsk, path: string, shown: string) =>
   places?.[path] && `${path === shown ? "This path" : path} is a link. The change goes to ${places[path]}`;

@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } fr
 import { composing } from "../lib/escape";
 import { isShortcut, shortcutHint } from "../lib/shortcuts";
 import { ToolAsk } from "../lib/api";
-import { alsoTrue, askTitle, describe, fileChanges, placeNote, plainText, str } from "../lib/askText";
+import { alsoTrue, askTitle, cardText, describe, fileChanges, placeNote, plainText, str } from "../lib/askText";
 import { deletesFiles, forcePushes } from "../lib/tools";
 import { IconClose } from "./Icons";
 import Markdown from "./Markdown";
@@ -245,9 +245,9 @@ function Permission({ ask, first, onAnswer }: { ask: ToolAsk; first: boolean; on
   const rules = forced || ask.moreRights ? [] : ask.suggestions.filter((s) => RULE_LABEL[str(s.type)] && (edits || s.type !== "setMode")).slice(0, 2);
   return (
     <>
-      <p className="text-sm text-[var(--txt)]">{plainText(askTitle(ask))}</p>
+      <p className="text-sm text-[var(--txt)]">{cardText(askTitle(ask))}</p>
       {command && purpose && !command.startsWith(purpose.replace(/…$/, "")) && (
-        <p className="mt-1 break-words text-sm text-[var(--txt-dim)]">{plainText(purpose)}</p>
+        <p className="mt-1 break-words text-sm text-[var(--txt-dim)]">{cardText(purpose, true)}</p>
       )}
       {deletes && (
         <p className="mt-1 text-sm text-[var(--txt-dim)]">
@@ -257,7 +257,7 @@ function Permission({ ask, first, onAnswer }: { ask: ToolAsk; first: boolean; on
       )}
       {forced && <p className="mt-1 text-sm text-[var(--txt-dim)]">This is a force push. It can replace commits that are already on the remote.</p>}
       {plan && d.detail && <div className="mt-1.5 rounded-md bg-[var(--bg)] px-3 py-2 text-sm"><Markdown text={d.detail} /></div>}
-      {d.caption && <p className="mt-1 break-words text-sm text-[var(--txt-dim)]">{plainText(d.caption)}</p>}
+      {d.caption && <p className="mt-1 break-words text-sm text-[var(--txt-dim)]">{cardText(d.caption, true)}</p>}
       {!plan && d.detail && (
         <pre
           ref={detail}
@@ -265,7 +265,7 @@ function Permission({ ask, first, onAnswer }: { ask: ToolAsk; first: boolean; on
             d.mono ? "font-mono" : "font-sans"
           }`}
         >
-          {plainText(d.detail)}
+          {cardText(d.detail, !d.mono || /^mcp__(?!tabs__)/.test(ask.tool))}
         </pre>
       )}
       {!plan && cut && !allDetail && (
@@ -274,8 +274,8 @@ function Permission({ ask, first, onAnswer }: { ask: ToolAsk; first: boolean; on
           <button className="underline hover:text-[var(--txt)]" onClick={() => setAllDetail(true)}>Show all</button>
         </p>
       )}
-      {alsoTrue(ask).map((line) => <p key={line} className="mt-1 shrink-0 break-words text-sm text-[var(--txt)]">{plainText(line)}.</p>)}
-      {linked && <p className="mt-1 shrink-0 break-words text-sm text-[var(--txt)]">{plainText(linked)}</p>}
+      {alsoTrue(ask).map((line) => <p key={line} className="mt-1 shrink-0 break-words text-sm text-[var(--txt)]">{cardText(line)}.</p>)}
+      {linked && <p className="mt-1 shrink-0 break-words text-sm text-[var(--txt)]">{cardText(linked)}</p>}
       {diff && diff.length > 0 && <Diff lines={long && !allLines ? diff.slice(0, 400) : diff} />}
       {long && !allLines && (
         <p className="mt-1 flex items-center gap-2 text-xs text-[var(--txt-dim)]">
@@ -291,7 +291,7 @@ function Permission({ ask, first, onAnswer }: { ask: ToolAsk; first: boolean; on
       )}
       {changes === undefined && rules.map((s, k) => {
         const scope = ruleScope(ask, s);
-        return scope && <p key={k} title={scope} className="mt-1.5 shrink-0 break-words text-xs text-[var(--txt-dim)]">{s.type === "addDirectories" ? "Allow this folder" : "Always allow"} covers {plainText(scope)}.</p>;
+        return scope && <p key={k} title={scope} className="mt-1.5 shrink-0 break-words text-xs text-[var(--txt-dim)]">{s.type === "addDirectories" ? "Allow this folder" : "Always allow"} covers {cardText(scope)}.</p>;
       })}
       <div className="sticky -bottom-2.5 -mb-2.5 flex flex-wrap items-center gap-1.5 bg-[var(--bg)] bg-[linear-gradient(var(--panel),var(--panel))] pb-2.5 pt-2">
         {changes !== undefined ? (
