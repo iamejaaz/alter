@@ -138,7 +138,7 @@ Questions and replies use the same text size and line spacing. Headings have ext
 
 ## Quoted replies
 
-Select text in an answer to start a side chat. The reply preview fits on one line. Hover over it to read the full quote, or select **×** to remove it. If you remove the quote and leave the side chat empty, it disappears from the sidebar. A draft with a quote, text or files stays available while Alter is open.
+Select text in an answer to start a side chat. The reply preview fits on one line. Hover over it to read the full quote, or select **×** to remove it. If you remove the quote and leave the side chat empty, it disappears from the sidebar. A side chat with text or files in its draft stays after a restart, with its quote. One with only a quote stays while Alter is open.
 
 ## Titles and suggested messages
 

@@ -1422,9 +1422,11 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
       document.removeEventListener("keydown", onEnter);
     };
   }, []);
+  const written = (d?: Draft) => !!d && !!(d.input.trim() || d.attachments.length);
+  const sideWritten = !!activeId && sideDrafts.current.has(activeId) && written({ input, attachments, quote });
   useEffect(() => {
-    storage.saveConversations(sideDrafts.current.size ? conversations.filter(c => !isSideDraft(c)) : conversations, setSaveError);
-  }, [conversations, scheduled]);
+    storage.saveConversations(sideDrafts.current.size ? conversations.filter(c => !isSideDraft(c) || (c.id === activeId ? sideWritten : written(draftsRef.current[c.id]))) : conversations, setSaveError);
+  }, [conversations, scheduled, sideWritten]);
   const [recovering, setRecovering] = useState(() => {
     try {
       const ids: unknown = JSON.parse(localStorage.getItem(INFLIGHT_KEY) || "[]");
