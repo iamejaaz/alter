@@ -81,7 +81,7 @@ export default function FindInChat({ container, items, last, base, start, end, o
   end?: number;
   onSearch: () => void;
   onShow: (at: number) => void;
-  onJump: () => void;
+  onJump: (row: HTMLElement) => void;
   onClose: () => void;
 }) {
   const [query, setQuery] = useState(initial);
@@ -263,7 +263,7 @@ export default function FindInChat({ container, items, last, base, start, end, o
     const rect = range.getBoundingClientRect();
     if (jumping) {
       root.scrollTop += rect.top - root.getBoundingClientRect().top + (rect.height - root.clientHeight) / 2;
-      onJump();
+      onJump(hit.el);
     }
     if (window.Highlight) highlights?.set("chat-find", new Highlight(range));
     hit.el.classList.add("chat-match");

@@ -1171,6 +1171,15 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     const end = at + historyPageSize;
     return { start: Math.max(historyStart, at - historyPageSize), end: end < renderItems.length ? end : undefined };
   };
+  const holdFound = (row: HTMLElement) => {
+    const el = scrollRef.current;
+    if (!el) return;
+    atBottomRef.current = historyEnd === undefined && el.scrollHeight - el.clientHeight - el.scrollTop < 1;
+    if (atBottomRef.current) return;
+    returning.current = { top: el.scrollTop, ...nearby(row.dataset.index), index: row.dataset.index, offset: row.getBoundingClientRect().top - el.getBoundingClientRect().top };
+    scrollPositions.current.set(draftKey, returning.current);
+    pinLatest();
+  };
   const trimHistory = () => {
     const el = scrollRef.current;
     const reading = el ? firstShown(el) : undefined;
@@ -5700,7 +5709,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
         {finding && active && view === "chat" && <FindInChat key={findSeed.current?.text ?? ""} initial={findSeed.current?.text} container={scrollRef}
           items={renderItems} last={activeStreaming ? active.messages.length - 1 : -1} base={active.folder} start={historyStart} end={historyEnd} onShow={showFound}
           onSearch={() => setHistoryPage(page => page ?? { chat: draftKey, start: historyStart, end: historyEnd })}
-          onJump={() => { const el = scrollRef.current; if (el) atBottomRef.current = historyEnd === undefined && el.scrollHeight - el.clientHeight - el.scrollTop < 1; }} onClose={closeFind} />}
+          onJump={holdFound} onClose={closeFind} />}
         <div
           ref={scrollRef}
           onWheel={(e) => {
