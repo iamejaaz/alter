@@ -626,6 +626,7 @@ export async function streamChat(
   let failure = "";
 
   const handleLine = (line: string) => {
+    if (!complete && !rawTail && /^\s*<(?:!doctype html|html)\b/i.test(line)) failure = "This address answered with a web page, not with an API. Check the Base URL in Settings, for example whether /v1 is missing at the end, and any sign-in page of your network.";
     if (failure || /^\s*(?:event:|id:|retry:|:)/.test(line)) return;
     const data = line.replace(/^\s*data:\s*/, "").trim();
     if (!data) return;

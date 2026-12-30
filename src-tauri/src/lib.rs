@@ -4962,6 +4962,9 @@ async fn test_connection(url: String, api_key: String, model: String) -> Result<
     if !status.is_success() {
         return Err(format!("HTTP {} — {}", status.as_u16(), error_body(&text, &api_key, 300)));
     }
+    if text.trim_start().starts_with('<') {
+        return Err("This address answered with a web page, not with an API. Check the Base URL in Settings, for example whether /v1 is missing at the end, and any sign-in page of your network.".into());
+    }
     let json: serde_json::Value = serde_json::from_str(&text).unwrap_or(serde_json::json!({}));
     let models: Vec<String> = json["data"]
         .as_array()
