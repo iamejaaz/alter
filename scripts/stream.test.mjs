@@ -267,7 +267,7 @@ check("claude", "foreground command becomes a background task while Claude reads
   { type: "result", result: "Follow-up received." },
   { type: "system", subtype: "task_notification", task_id: "b", status: "completed" },
   claude, result,
-], "Hello", { steps: ["Task finished: Wait 12 seconds"], phases: ["Running a command", "Running background task"] });
+], "Hello", { steps: ["Task finished: Wait 12 seconds"], phases: ["Running background task"] });
 
 test("local agents receive only dialogue missed across switches and restarts", () => {
   const api = {};
