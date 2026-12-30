@@ -886,6 +886,19 @@ pub fn cli_login_cancel(kind: String, alter_profile: Option<crate::profiles::Pro
     stop_login(if kind == "codex" { "codex" } else { "claude" }, alter_profile.unwrap_or_default(), None);
 }
 
+#[cfg(not(target_os = "linux"))]
+use crate::stop_group as end_login;
+
+#[cfg(target_os = "linux")]
+async fn end_login(child: &mut tokio::process::Child) {
+    let Some(pid) = child.id() else { return };
+    unsafe { libc::kill(pid as i32, libc::SIGTERM); }
+    if tokio::time::timeout(std::time::Duration::from_secs(2), child.wait()).await.is_err() {
+        let _ = child.kill().await;
+    }
+    crate::children::forget(pid);
+}
+
 #[tauri::command]
 pub async fn cli_login<R: tauri::Runtime>(app: tauri::AppHandle<R>, kind: String, alter_profile: Option<crate::profiles::Profile>) -> Result<bool, String> {
     use tauri::Emitter;
@@ -927,14 +940,14 @@ pub async fn cli_login<R: tauri::Runtime>(app: tauri::AppHandle<R>, kind: String
     loop {
         let line = tokio::select! {
             _ = stop.notified() => {
-                crate::stop_group(&mut child).await;
+                end_login(&mut child).await;
                 return Ok(false);
             }
             line = tokio::time::timeout_at(deadline, rx.recv()) => line,
         };
         match line {
             Err(_) => {
-                crate::stop_group(&mut child).await;
+                end_login(&mut child).await;
                 return Err("Sign in timed out after 5 minutes. Try again.".into());
             }
             Ok(None) => break,
@@ -951,7 +964,11 @@ pub async fn cli_login<R: tauri::Runtime>(app: tauri::AppHandle<R>, kind: String
             }
         }
     }
+    #[cfg(target_os = "linux")]
+    let pid = child.id();
     let status = child.wait().await.map_err(|e| e.to_string())?;
+    #[cfg(target_os = "linux")]
+    if let Some(pid) = pid { crate::children::forget(pid); }
     if status.success() {
         Ok(true)
     } else {

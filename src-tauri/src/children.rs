@@ -106,6 +106,13 @@ pub fn track(pid: u32) {
     save(&list);
 }
 
+#[cfg(target_os = "linux")]
+pub(crate) fn forget(pid: u32) {
+    let mut list = TRACKED.lock().unwrap_or_else(|e| e.into_inner());
+    list.retain(|(p, _)| *p != pid);
+    save(&list);
+}
+
 fn kill_group(pid: u32) {
     for target in [format!("-{pid}"), pid.to_string()] {
         let _ = std::process::Command::new("kill").args(["-TERM", "--", &target]).status();
