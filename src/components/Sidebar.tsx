@@ -90,7 +90,7 @@ function GroupHeader({
 
 const rowsAtOnce = 100;
 
-function RowsBelow({ rows, onReach }: { rows: number; onReach: (more: number) => void }) {
+function RowsBelow({ rows, tall, onReach }: { rows: number; tall: number; onReach: (more: number) => void }) {
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const el = ref.current!;
@@ -103,7 +103,7 @@ function RowsBelow({ rows, onReach }: { rows: number; onReach: (more: number) =>
     observer.observe(el);
     return () => observer.disconnect();
   }, [rows]);
-  return <div ref={ref} aria-hidden style={{ height: `calc(${rows} * (var(--row-height) + 0.125rem))` }} />;
+  return <div ref={ref} aria-hidden style={{ height: `calc(${rows} * (var(--row-height) + 0.125rem) + ${tall} * 0.6875rem)` }} />;
 }
 
 export default function Sidebar({
@@ -303,6 +303,7 @@ export default function Sidebar({
     const open = c.unread && c.id !== activeId ? c.asked?.filter(a => !a.done) : undefined;
     return open?.length ? open.some(a => a.options) ? "Has a question for you" : "Has a message for you" : "";
   };
+  const isTall = (c: Conversation) => !!c.snoozedUntil || !!waitsFor(c);
   listed.current = sections.flatMap((s) => isFolded(s.key) ? [] : s.items.map((c) => c.id));
   const selection = useChatSelection(listed.current, activeId, navRef);
   useEffect(() => { if (hidden) selection.clear(); }, [hidden]);
@@ -353,7 +354,7 @@ export default function Sidebar({
           </GroupHeader>
         {!folded && <div className="space-y-0.5">
           {s.items.slice(0, count).map((c) => renderChat(c, isProject))}
-          {s.items.length > count && <RowsBelow rows={s.items.length - count} onReach={(more) => {
+          {s.items.length > count && <RowsBelow rows={s.items.length - count} tall={s.items.slice(count).filter(isTall).length} onReach={(more) => {
             drawn.current.set(s.key, count + more);
             redraw();
           }} />}
@@ -398,7 +399,7 @@ export default function Sidebar({
   };
   const renderChat = (c: Conversation, nested: boolean) => {
     const dim = c.id === activeId || selection.has(c.id) ? "text-[var(--selected-dim)]" : "text-[var(--txt-dim)]";
-    const twoLines = editingId !== c.id && (!!c.snoozedUntil || !!waitsFor(c));
+    const twoLines = editingId !== c.id && isTall(c);
     const bulk = selection.ids.length > 1 && selection.has(c.id);
     const onTitle = twoLines ? "self-start mt-[0.6875em] -translate-y-1/2" : "";
     return (
