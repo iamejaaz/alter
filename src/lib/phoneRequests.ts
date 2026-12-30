@@ -100,7 +100,7 @@ export function createPhone(now: () => PhoneApp) {
     const text = r.text ?? "";
     if (!text.trim()) throw new Refused("bad_request");
     const plain = /^\s*\//.test(text);
-    return { text: plain ? `Message: ${text}` : text, display: plain ? text : undefined, mode: mode === "ask" ? "ask" : undefined, from: "phone", req: r.id, at: Date.now() };
+    return { text: plain ? `Message: ${text}` : text, display: plain ? text : undefined, mode: mode === "ask" || now().askFirst ? "ask" : undefined, from: "phone", req: r.id, at: Date.now() };
   };
   const noStart = () => {
     const connection = now().usual;
