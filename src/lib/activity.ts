@@ -33,6 +33,8 @@ const live = [
 
 export function liveLabel(line: string, note?: string) {
   if (note?.trim()) return note.trim();
+  const [, bytes, step] = line.match(/^(?:(\d+ KB received) · )?((?:Running (?!background task)|Reading |Editing |Writing |Searching |Listing |Looking through ).+)/s) ?? [];
+  if (step) return bytes ? `${step} · ${bytes}` : step;
   for (const [pattern, verb] of live) {
     const found = line.match(pattern);
     if (found) return verb + found[1];

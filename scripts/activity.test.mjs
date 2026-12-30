@@ -14,6 +14,9 @@ test("activity keeps raw commands and paths out of live labels", () => {
     assert.equal(activity.activityLabel(command), "Running a command");
   }
   assert.equal(activity.activityLabel("12 KB received · Running echo test"), "Running a command · 12 KB received");
+  assert.equal(activity.liveLabel("Running npm test"), "Running npm test");
+  assert.equal(activity.liveLabel("12 KB received · Running npm test"), "Running npm test · 12 KB received");
+  assert.equal(activity.liveLabel("Bash: npm test"), "Running npm test");
   assert.equal(activity.activityLabel("Waiting for approval"), "Waiting for approval");
   assert.equal(activity.activityLabel("Writing response"), "Writing response");
   assert.equal(activity.stepSummary(["Read x", "Read y", "Bash: ls"]), "Read files, ran a command");
