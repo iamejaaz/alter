@@ -4,14 +4,18 @@ import { linkedFile } from "../lib/fileRef";
 import { FILES } from "./OpenIn";
 
 const PATH = /(?:^|[\s`'"(<\[])((?:~\/|\/|\.\/)[^\s`'"()<>\[\]]+?\.(?:png|jpe?g|gif|webp|svg|mp4|mov|webm|m4v))(?=$|[\s`'"),.:;!?>\]])/gim;
+const MEDIA = /^(?:~\/|\/|\.\/).*\.(?:png|jpe?g|gif|webp|svg|mp4|mov|webm|m4v)$/i;
 const QUOTED = /([`"'])((?:~\/|\/|\.\/)[^`"'\n]+\.(?:png|jpe?g|gif|webp|svg|mp4|mov|webm|m4v))\1/gi;
-const IMAGE = /!\[[^\]]*\]\((?:<([^<>\n]+)>|((?:[^\s()<>]|\([^\s()]*\))+))/g;
+const LINK = /(!?)\[(?!!\[)[^\]]*\]\((?:<([^<>\n]+)>|((?:[^\s()<>]|\([^\s()]*\))+))/g;
 
 export function mediaPaths(text: string): string[] {
-  const images = Array.from(text.matchAll(IMAGE), m => linkedFile(m[1] ?? m[2])?.path ?? "");
+  const linked = Array.from(text.matchAll(LINK), m => {
+    const path = linkedFile(m[2] ?? m[3])?.path ?? "";
+    return m[1] || MEDIA.test(path) ? path : "";
+  });
   const named = Array.from(text.matchAll(PATH), m => m[1]);
   const quoted = Array.from(text.matchAll(QUOTED), m => m[2]);
-  return [...new Set([...images, ...named, ...quoted])].filter(Boolean).slice(0, 12);
+  return [...new Set([...linked, ...named, ...quoted])].filter(Boolean).slice(0, 12);
 }
 
 interface Item {
