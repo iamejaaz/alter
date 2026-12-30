@@ -4,7 +4,7 @@
 
 - **A tab you open yourself stays yours** when the page a chat works on tries to open a window at the same time.
 - **Stop on the page works while the page shows a dialog.**
-- **The page you send includes the text inside its frames and web components**, and the text you selected there.
+- **The page you send includes the text inside its frames and web components**, and the text you selected there. A page without text, such as a PDF, can be sent too, and the chat looks at it itself.
 
 ## 0.2.105
 

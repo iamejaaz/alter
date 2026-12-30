@@ -222,7 +222,7 @@ async function send({ text, fromBox, page, withPage, plugin, label }) {
 
 const pageToSend = () => (S.page?.readable && S.page.full !== S.off && S.page.url !== S.unreadable ? S.page : null);
 
-async function submit(withoutPage) {
+async function submit(withoutPage, withPage) {
   if (!box.value.trim() || S.sending || blocked()) return;
   const shown = S.page?.url;
   if (S.link !== "connected") {
@@ -237,7 +237,7 @@ async function submit(withoutPage) {
   const text = box.value.trim();
   if (!text) return;
   if (text.length > LIMITS.text) return flash(SAID.too_big);
-  await send({ text, fromBox: true, page: withoutPage ? null : pageToSend() });
+  await send({ text, fromBox: true, page: withoutPage ? null : pageToSend(), withPage });
 }
 
 async function again() {
@@ -540,7 +540,7 @@ function renderEmpty(empty) {
 function cardNow() {
   if (S.empty) {
     const { empty } = S;
-    return { key: "empty", title: "No text found on this page. Send without it?", buttons: [["Send without page", () => (empty.fromBox ? submit(true) : send({ text: empty.text }))], ["Cancel", () => (S.empty = null)]] };
+    return { key: "empty", title: "No text found on this page. Alter can still look at it.", buttons: [["Send page anyway", () => (empty.fromBox ? submit(false, "any") : send({ text: empty.text, page: pageToSend(), withPage: "any" }))], ["Send without page", () => (empty.fromBox ? submit(true) : send({ text: empty.text }))], ["Cancel", () => (S.empty = null)]] };
   }
   const site = S.siteAsks[0];
   if (site) {
