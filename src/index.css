@@ -307,6 +307,12 @@ input {
   line-height: 1.375rem;
 }
 
+.composer-text,
+.message-quote,
+.chat-bubble .folded-text > div {
+  unicode-bidi: plaintext;
+}
+
 textarea.composer-text {
   field-sizing: content;
   min-height: 2.625rem;
