@@ -441,6 +441,7 @@ export const PROVIDER_PRESETS: Record<string, { baseUrl: string; models: string[
     baseUrl: "https://api.deepseek.com",
     models: ["deepseek-flash", "deepseek-v4-pro"],
   },
+  OpenAI: { baseUrl: "https://api.openai.com/v1", models: [] },
   Ollama: { baseUrl: "http://localhost:11434/v1", models: [] },
   "LM Studio": { baseUrl: "http://localhost:1234/v1", models: [] },
   Gemini: {

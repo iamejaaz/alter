@@ -495,7 +495,7 @@ function ConnectionPicker({ connections, applyPreset, addConnection }: {
                         )}
                       </>
                     ) : (
-                      ["DeepSeek", "Ollama", "LM Studio", "Other"].map(option => option === "DeepSeek" && hasDeepSeek ? null : (
+                      ["DeepSeek", "OpenAI", "Gemini", "OpenRouter", "Ollama", "LM Studio", "Other"].map(option => option === "DeepSeek" && hasDeepSeek ? null : (
                         <button key={option} className={row + " justify-between rounded-lg py-2 text-sm"} onClick={option === "Other" ? addConnection : () => applyPreset(option)}>
                           {option}{arrow}
                         </button>
