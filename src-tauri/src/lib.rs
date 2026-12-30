@@ -4062,12 +4062,24 @@ const CODEX_FILES: &[&str] = &[".codex"];
 
 fn folder_runs_code(cwd: &std::path::Path, files: &[&str]) -> bool {
     let home = std::path::PathBuf::from(std::env::var("HOME").unwrap_or_default());
-    cwd.ancestors().filter(|dir| *dir != home).any(|dir| files.iter().any(|file| dir.join(file).exists()))
+    let main = main_checkout(cwd);
+    cwd.ancestors().chain(main.iter().flat_map(|dir| dir.ancestors())).filter(|dir| *dir != home).any(|dir| files.iter().any(|file| dir.join(file).exists()))
+}
+
+fn main_checkout(cwd: &std::path::Path) -> Option<std::path::PathBuf> {
+    let dir = cwd.canonicalize().unwrap_or_else(|_| cwd.to_path_buf());
+    let git = dir.ancestors().find_map(|d| {
+        let link = std::fs::read_to_string(d.join(".git")).ok()?;
+        let git = d.join(link.trim().strip_prefix("gitdir:")?.trim());
+        Some(git.canonicalize().unwrap_or(git))
+    })?;
+    git.ancestors().find(|a| a.file_name().is_some_and(|n| n == ".git")).and_then(|a| a.parent()).map(|p| p.to_path_buf())
 }
 
 fn codex_untrusted(cwd: &std::path::Path) -> String {
     let real = cwd.canonicalize().unwrap_or_else(|_| cwd.to_path_buf());
-    let mut folders: Vec<String> = cwd.ancestors().chain(real.ancestors()).map(panel_limits::plain)
+    let main = main_checkout(cwd);
+    let mut folders: Vec<String> = cwd.ancestors().chain(real.ancestors()).chain(main.iter().flat_map(|dir| dir.ancestors())).map(panel_limits::plain)
         .flat_map(|dir| if cfg!(windows) { vec![dir.to_lowercase(), dir] } else { vec![dir] }).collect();
     folders.sort();
     folders.dedup();
@@ -4080,14 +4092,7 @@ fn trust_root(cwd: &std::path::Path, worktrees: &std::path::Path) -> std::path::
     if !dir.starts_with(worktrees.canonicalize().unwrap_or_else(|_| worktrees.to_path_buf())) {
         return dir;
     }
-    let source = dir.ancestors().find_map(|d| {
-        let link = std::fs::read_to_string(d.join(".git")).ok()?;
-        let git = d.join(link.trim().strip_prefix("gitdir:")?.trim());
-        Some(git.canonicalize().unwrap_or(git))
-    });
-    source
-        .and_then(|git| git.ancestors().find(|a| a.file_name().is_some_and(|n| n == ".git")).and_then(|a| a.parent()).map(|p| p.to_path_buf()))
-        .unwrap_or(dir)
+    main_checkout(&dir).unwrap_or(dir)
 }
 
 fn folder_listed(list: &[std::path::PathBuf], root: &std::path::Path) -> bool {
@@ -4214,6 +4219,7 @@ fn project_settings_need_trust_once_per_folder() {
     assert_eq!(trust_root(&repo.join("src"), &worktrees), repo.join("src"));
     std::fs::write(tree.join(".git"), format!("gitdir: {}\n", repo.join(".git/worktrees/task").display())).unwrap();
     assert_eq!(trust_root(&tree, &worktrees), repo);
+    assert!(folder_runs_code(&tree, CLAUDE_CODE_FILES));
     std::fs::create_dir_all(repo.join(".git/worktrees/task")).unwrap();
     std::fs::write(tree.join(".git"), "gitdir: ../../repo/.git/worktrees/task\n").unwrap();
     assert_eq!(trust_root(&tree, &worktrees), repo);
