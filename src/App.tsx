@@ -2813,6 +2813,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     setJobs((j) => ({ ...j, [convId!]: { since: j[convId!]?.since ?? startedAt } }));
     let outcome: TurnOutcome = "failed";
     let limitEnds: number | undefined;
+    let resumeSet = false;
     let checkpointId = restore?.checkpointId;
     const endStream = async () => {
       if (checkpointId && workDir) {
@@ -2842,6 +2843,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
           ended(t) ? { ...t, status: "stopped", summary: outcome === "limited" ? "Stopped at the usage limit" : t.summary } : t
         ) } };
       });
+      if (autoFixPr && watchedRef.current.has(convId!) && (outcome === "failed" || (outcome === "limited" && !resumeSet))) prMonitor.setFlag(autoFixPr, { handled: [] });
       if (isLocalAgentUrl(settings.baseUrl)) receipts.current.set(convId!, runId);
       updateConversation(convId!, c => ({ ...c, activeRun: undefined, checkpoint: undefined }));
       finishedTurn(convId!, Date.now() - startedAt, outcome, byRoutine);
@@ -3001,6 +3003,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
           id: newId(), convId: convId!, at, text: "Continue from where you stopped.",
           resume: { ...context, weekly: weekly || undefined, pendingIds: pendingIds?.length ? pendingIds : undefined, corrected: retry ? true : undefined, provider: onCodex ? "codex" : "claude", alterProfile, connection: settings.activeConnectionId, model: liveRuns.current[convId!]?.model ?? settings.model, userAt: lastRequest, mode: liveRuns.current[convId!]?.mode ?? mode, goal: (goalAsk ? goalAsk.action !== "clear" : !!restore?.goal && parseGoal(userMsg.content)?.action !== "clear") || undefined },
         };
+        resumeSet = true;
         setScheduled(prev => prev.some(x => x.convId === item.convId && (x.resume || (x.text === item.text && Math.abs(x.at - at) < 120000)))
           ? prev : [...prev, item].sort((a, b) => a.at - b.at));
       };
