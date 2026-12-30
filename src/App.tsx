@@ -67,6 +67,7 @@ import WorktreeDialog, { type NewWorktree } from "./components/WorktreeDialog";
 import SeveralModels, { canEditFiles, hasTools, type SeveralStart } from "./components/SeveralModels";
 import { inFolder, offerWorktreeRemoval, removeWorktree, type WorktreeState } from "./lib/worktrees";
 import MicButton from "./components/MicButton";
+import { pointAtSpoken } from "./lib/spokenPointer";
 import ModelSwitchNotice from "./components/ModelSwitchNotice";
 import AttachmentImage from "./components/AttachmentImage";
 import { contextWindowFor } from "./lib/models";
@@ -1034,9 +1035,9 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
   const scrollRef = useRef<HTMLDivElement>(null);
   const micStopRef = useRef<(() => void) | null>(null);
   const micToggleRef = useRef<(() => void) | null>(null);
-  const spokenPlace = (typed: string) => {
+  const spokenPlace = (typed: string, held?: [number, number]) => {
     const field = composerRef.current;
-    const [from, to] = field?.value === typed ? [field.selectionStart, field.selectionEnd] : [typed.length, typed.length];
+    const [from, to] = held ?? (field?.value === typed ? [field.selectionStart, field.selectionEnd] : [typed.length, typed.length]);
     const [start, end] = [typed.slice(0, from), typed.slice(to)];
     return { start, picked: typed.slice(from, to), end, lead: /\S$/.test(start) ? " " : "", trail: /^[^\s.,;:!?)]/.test(end) ? " " : "" };
   };
@@ -5197,7 +5198,8 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     }
   }, [conversations, streamingIds, autoBusy]);
   const nextHint = active && !input && !activeStreaming && !dictating ? nextHints[active.id] ?? "" : "";
-  const place = dictating ? spokenPlace(input) : undefined;
+  const spokenHold = useRef<[number, number]>();
+  const place = dictating ? spokenPlace(input, spokenHold.current) : undefined;
   const [, moveSpoken] = useReducer((n: number) => n + 1, 0);
   useLayoutEffect(() => {
     const field = composerRef.current;
@@ -6567,6 +6569,12 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
                   ref={composerRef}
                   defaultValue={input}
                   style={dictating ? { caretColor: "transparent", color: "transparent" } : undefined}
+                  onMouseDown={(e) => {
+                    if (place && overlayRef.current) pointAtSpoken(e, overlayRef.current, [place.start.length, place.start.length + place.picked.length], (span) => {
+                      spokenHold.current = span;
+                      if (!span) moveSpoken();
+                    });
+                  }}
                   onSelect={(e) => {
                     const field = e.currentTarget;
                     if (dictating) moveSpoken();
