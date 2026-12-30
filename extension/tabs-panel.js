@@ -151,13 +151,27 @@ function readShownPage(origin, path, most, selected) {
   };
   const whole = only("main, [role=main]") || clean(document.body?.innerText);
   const article = only("article");
-  const typed = [...document.querySelectorAll("textarea, input:is([type=text], [type=search], [type=email], [type=tel], [type=url], [type=number], [type=date], :not([type]))")]
+  const visible = (el) => el.checkVisibility() || getComputedStyle(el).display === "contents";
+  const inner = [];
+  const dig = (root) => {
+    for (const el of root.querySelectorAll("*")) {
+      const deep = el.shadowRoot || (/^I?FRAME$/.test(el.tagName) && el.contentDocument);
+      if (!deep || inner.length === 200 || !visible(el)) continue;
+      inner.push(deep);
+      dig(deep);
+    }
+  };
+  dig(document);
+  const wordsIn = (root) => (root.body ? root.body.innerText : [...root.children].filter((el) => !/^(STYLE|SCRIPT|TEMPLATE)$/.test(el.tagName) && visible(el)).map((el) => el.innerText).join("\n"));
+  const typed = [document, ...inner].flatMap((root) => [...root.querySelectorAll("textarea, input:is([type=text], [type=search], [type=email], [type=tel], [type=url], [type=number], [type=date], :not([type]))")])
     .filter((el) => el.checkVisibility({ visibilityProperty: true, opacityProperty: true }) && el.value.trim() && !/\b(cc-|one-time-code|(current|new)-password)/.test(el.autocomplete))
     .map((el) => `${clean(el.labels?.[0]?.innerText || el.getAttribute("aria-label") || el.placeholder || el.name).split("\n")[0].slice(0, 100) || "Field"}: ${clean(el.value)}`);
-  const text = article.length * 2 > whole.length ? article : whole;
+  const text = [article.length * 2 > whole.length ? article : whole, ...inner.map((root) => clean(wordsIn(root)))].filter(Boolean).join("\n\n");
   const fields = typed.length ? `\n\nTyped in the fields of the page:\n${typed.join("\n")}` : "";
-  const field = document.activeElement;
-  const selection = field?.type === "password" ? "" : clean(getSelection());
+  let field = document.activeElement;
+  let selection = clean(getSelection());
+  for (let deep; (deep = field?.shadowRoot || (inner.includes(field?.contentDocument) && field.contentDocument)); field = deep.activeElement) selection = clean(deep.getSelection?.()) || selection;
+  if (field?.type === "password") selection = "";
   return { origin: location.origin, path: location.pathname, title: clean(document.title), selection: selection.slice(0, selected), text: (text.slice(0, Math.max(0, most - fields.length)) + fields).trim().slice(0, most), cut: text.length + fields.length > most };
 }
 
