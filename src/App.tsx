@@ -2151,6 +2151,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     if (/\b401\b|invalid.?api|valid api key|unauthor|no auth/i.test(raw))
       return "The API key was rejected. Check the key for this connection in Settings.";
     const sentence = providerSentence(raw);
+    if (sentence && /\bdata policy\b/i.test(sentence)) return sentence;
     const elsewhere = !isLocalAgentUrl(settings.baseUrl) && /^HTTP 404\b/.test(raw) && !/\bmodels?\b|model_/i.test(raw) && !(settings.model && raw.includes(settings.model));
     if (elsewhere && /\b(?:url|path|route|page)\b|^\W*not.?found\b/i.test(sentence ?? raw.replace(/^HTTP 404\s*—/, "")))
       return "Nothing answers at the address of this connection (HTTP 404). Check its Base URL in Settings, for example whether /v1 is missing at the end.";
