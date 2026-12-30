@@ -279,6 +279,7 @@ export default function BrowserPane({ onClose, onAttach, first, agentUsed }: { o
     const shown = () => {
       if (!document.hidden) return start();
       setQuestion(null);
+      setDownload(null);
       streaming.current = "";
       void invoke("pane_stream_stop").catch(() => {});
     };
@@ -290,6 +291,7 @@ export default function BrowserPane({ onClose, onAttach, first, agentUsed }: { o
       streaming.current = "";
       size.current = null;
       setQuestion(null);
+      setDownload(null);
       window.clearTimeout(timer);
       resized.disconnect();
       void invoke("pane_stream_stop").catch(() => {});
