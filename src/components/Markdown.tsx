@@ -85,7 +85,7 @@ function blockHtml(raw: string, links: string, tail: boolean) {
   const tokens = lexer.lex(raw);
   marked.walkTokens(tokens, token => {
     if (token.type === "html") token.text = showOtherTags(token.text, raw);
-    if (token.type === "link") token.href = /^localhost:\d/i.test(token.href) ? `http://${token.href}` : fileLink(token.href) ?? token.href;
+    if (token.type === "link") token.href = /^(?:localhost|\d{1,3}(?:\.\d{1,3}){3}):\d/i.test(token.href) ? `http://${token.href}` : fileLink(token.href) ?? token.href;
   });
   const body = DOMPurify.sanitize(marked.parser(tokens), {
     USE_PROFILES: { html: true },
