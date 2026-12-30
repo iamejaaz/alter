@@ -5132,7 +5132,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     if (byRoutine && run && outcome !== "stopped" && run.failed !== failed) setRoutines(prev => prev.map(r => r.id === run.id ? { ...r, failed } : r));
     if (byRoutine && failed && run?.failed === failed && run.schedule?.kind === "interval") return;
     const fromPhone = !!conv?.messages.filter(m => m.role === "user" && !m.hidden).pop()?.req;
-    if (!run && outcome !== "stopped" && (fromPhone || ms >= 20000)) tellPhone(cid, "run");
+    if (outcome !== "stopped" && (fromPhone || (!run && ms >= 20000))) tellPhone(cid, "run");
     if (viewing || home?.muted || (run ? run.schedule?.kind === "interval" && outcome === "finished" : ms < 20000)) return;
     const mins = Math.round(ms / 60000);
     if (outcome === "stopped") return;
