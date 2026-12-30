@@ -5312,9 +5312,10 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
           streamingIds.includes(c.id) || streamingIds.includes(c.parentId) ||
           scheduled.some(x => x.convId === c.id && x.resume)) continue;
       const last = c.messages[c.messages.length - 1];
-      const failure = [...c.messages].reverse().find(m => m.role === "user" && !m.hidden)?.failed;
+      const error = [...c.messages].reverse().find(m => m.role === "user" && !m.hidden)?.failed;
+      const failure = error || last?.limitMessage;
       if (!failure && (last?.role !== "assistant" || !last.content)) continue;
-      const summary = failure ? "Open the task to review the error and retry." : last.content
+      const summary = error ? "Open the task to review the error and retry." : last.content
         .replace(/```[\s\S]*?```/g, " ")
         .replace(/^#+.*$/gm, " ")
         .replace(/[#*`>_|]/g, "")
