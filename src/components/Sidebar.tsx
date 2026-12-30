@@ -90,20 +90,35 @@ function GroupHeader({
 
 const rowsAtOnce = 100;
 
-function RowsBelow({ rows, tall, onReach }: { rows: number; tall: number; onReach: (more: number) => void }) {
+type Range = [from: number, to: number];
+
+function joined(ranges: Range[], length: number): Range[] {
+  const out: Range[] = [];
+  const inside = ranges.map(([from, to]): Range => [Math.max(0, from), Math.min(length, to)]).filter(([from, to]) => from < to);
+  for (const [from, to] of inside.sort((a, b) => a[0] - b[0])) {
+    const last = out[out.length - 1];
+    if (last && from <= last[1]) last[1] = Math.max(last[1], to);
+    else out.push([from, to]);
+  }
+  return out;
+}
+
+function HiddenRows({ from, rows, extra, onReach }: { from: number; rows: number; extra: number; onReach: (range: Range) => void }) {
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const el = ref.current!;
     const list = el.closest("nav")!;
     const observer = new IntersectionObserver(([entry]) => {
       if (!entry.isIntersecting) return;
-      const seen = list.getBoundingClientRect().bottom - el.getBoundingClientRect().top;
-      onReach(Math.ceil(Math.max(0, seen) / el.offsetHeight * rows) + rowsAtOnce);
+      const seen = list.getBoundingClientRect();
+      const box = el.getBoundingClientRect();
+      const rowAt = (y: number) => from + Math.round((y - box.top) / box.height * rows);
+      onReach([rowAt(seen.top) - rowsAtOnce, rowAt(seen.bottom) + rowsAtOnce]);
     }, { root: list, rootMargin: "600px" });
     observer.observe(el);
     return () => observer.disconnect();
-  }, [rows]);
-  return <div ref={ref} aria-hidden style={{ height: `calc(${rows} * (var(--row-height) + 0.125rem) + ${tall} * 0.6875rem)` }} />;
+  }, [from, rows]);
+  return <div ref={ref} aria-hidden style={{ height: `calc(${rows} * (var(--row-height) + 0.125rem) + ${extra - 0.125}rem)` }} />;
 }
 
 export default function Sidebar({
@@ -173,7 +188,7 @@ export default function Sidebar({
     setEditingId(c.id);
     setDraftTitle(c.title);
   };
-  const drawn = useRef(new Map<string, number>());
+  const drawn = useRef(new Map<string, Range>());
   const wanted = useRef<string>();
   const [, redraw] = useReducer((n: number) => n + 1, 0);
   const chatRow = (id?: string) => navRef.current?.querySelector<HTMLElement>(`[data-chat="${id}"]`);
@@ -304,6 +319,7 @@ export default function Sidebar({
     return open?.length ? open.some(a => a.options) ? "Has a question for you" : "Has a message for you" : "";
   };
   const isTall = (c: Conversation) => !!c.snoozedUntil || !!waitsFor(c);
+  const extraRem = (c: Conversation) => isTall(c) ? (c.snoozedUntil ? 1 : 0) + (waitsFor(c) ? 1.25 : 0) - 0.296875 : 0;
   listed.current = sections.flatMap((s) => isFolded(s.key) ? [] : s.items.map((c) => c.id));
   const selection = useChatSelection(listed.current, activeId, navRef);
   useEffect(() => { if (hidden) selection.clear(); }, [hidden]);
@@ -323,8 +339,9 @@ export default function Sidebar({
   const renderSection = (s: Section) => {
     const folded = isFolded(s.key);
     const isProject = s.folder !== undefined;
-    const last = s.items.reduce((at, c, i) => c.id === activeId || c.id === editingId || c.id === wanted.current ? i : at, -1);
-    const count = Math.max(drawn.current.get(s.key) ?? rowsAtOnce, last + 1);
+    const kept = [activeId, editingId, wanted.current, menu?.id, dragged];
+    const ranges = joined([[0, rowsAtOnce], drawn.current.get(s.key) ?? [0, 0],
+      ...s.items.flatMap((c, i): Range[] => kept.includes(c.id) ? [[i - rowsAtOnce / 2, i + rowsAtOnce / 2]] : [])], s.items.length);
     return (
       <div key={s.key}>
         <GroupHeader
@@ -352,11 +369,14 @@ export default function Sidebar({
             )}
           </GroupHeader>
         {!folded && <div className="space-y-0.5">
-          {s.items.slice(0, count).map((c) => renderChat(c, isProject))}
-          {s.items.length > count && <RowsBelow rows={s.items.length - count} tall={s.items.slice(count).filter(isTall).length} onReach={(more) => {
-            drawn.current.set(s.key, count + more);
-            redraw();
-          }} />}
+          {ranges.flatMap(([from, to], i) => {
+            const next = ranges[i + 1]?.[0] ?? s.items.length;
+            return [...s.items.slice(from, to).map((c) => renderChat(c, isProject)), next > to && <HiddenRows key={`hidden-${i}`} from={to} rows={next - to}
+              extra={s.items.slice(to, next).reduce((sum, c) => sum + extraRem(c), 0)} onReach={(range) => {
+                drawn.current.set(s.key, range);
+                redraw();
+              }} />];
+          })}
         </div>}
       </div>
     );
@@ -472,6 +492,7 @@ export default function Sidebar({
           data-chat={c.id}
           className="flex min-h-6 min-w-0 flex-1 select-none items-center rounded-md text-left"
           aria-current={activeId === c.id ? "page" : undefined}
+          onFocus={() => { wanted.current = c.id; }}
           onClick={(e) => { if (!selection.click(e, c.id)) openChat(c.id); }}
           onDoubleClick={(e) => { if (!e.metaKey && !e.ctrlKey && !e.shiftKey) startRename(c); }}
           onKeyDown={(e) => {
