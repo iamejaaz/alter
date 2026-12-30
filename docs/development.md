@@ -325,6 +325,29 @@ Commit to `master` and push right away. After every fix, publish a new GitHub re
    This puts the four files in the draft prerelease `mac-vX.Y.Z-<first 12 characters of the commit>`. Publishing looks only for the draft of the commit it runs on, so files built before a tag moved are not used. Only people with write access see a draft, and neither the updater nor the download links look at it. If an upload stops halfway, run the command again. It prints the `gh workflow run publish.yml` command with the Build run ID and the digests. Run that once the Build run has succeeded.
 6. **Publish tested installers** checks the tag, commit and run status, accepts only Mac files with the given SHA-256 digests, signs both updater archives with the key that exists only on GitHub, verifies every updater signature, creates the release and deletes the draft. If you give up on a version, delete its draft with `gh release delete <draft name> --yes`. Check the public download links. For a release approved for website testing, record which Open Anyway checks were performed on a prior candidate and which remain for the public download.
 
+### Phone app release
+
+The phone app has its own version and its own fixed release with the tag `android`. A normal Alter release does not touch it, and it is never marked as the latest release. The code in **Settings → Remote control** opens `releases/download/android/Alter.apk`, and the app reads `releases/download/android/android.json` to see if there is a newer version. Do not rename the tag or the files.
+
+1. Raise `versionCode` and `versionName` in `android/app/build.gradle`, commit and push `master`.
+2. Build on the Mac that has the key in `~/.alter-android-release`.
+
+   ```bash
+   scripts/android/release.sh build
+   ```
+
+   It builds the current commit from a clean clone and stops when the app is 7 MB or more, is not signed with the release key, is a test build, or is not newer than the published version. `Alter.apk` and `android.json` go to `~/Library/Caches/alter-release/android`. It needs JDK 21, the Android SDK, Node and `gh`.
+3. Install that `Alter.apk` over the published version on a phone and open a chat.
+4. Publish it.
+
+   ```bash
+   scripts/android/release.sh upload
+   ```
+
+   The commit must be on `master`. The first upload makes the release, later ones replace its two files and its text. `Alter.apk` goes first, so the app never announces a version that is not there yet. If an upload stops halfway, run the command again. The tag stays on the commit of the first upload.
+
+Keep a second copy of the key in a safe place. Without it, everyone has to remove the app and pair again.
+
 ### Mac builds on GitHub
 
 This is the backup for when no Apple Silicon Mac is free. Notarized builds always use it.
