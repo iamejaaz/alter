@@ -33,6 +33,12 @@ export function receivePeer(
   });
 }
 
+export const storePicture = (chats: Conversation[], id: string): Conversation[] => chats.map((c) =>
+  !c.messages.some((m) => m.attachments?.some((a) => a.id === id)) ? c : {
+    ...c, messages: c.messages.map((m) => m.attachments?.some((a) => a.id === id)
+      ? { ...m, attachments: m.attachments.map((a) => a.id === id ? storedAttachment({ ...a, stored: true }) : a) } : m),
+  });
+
 export function peerStatus(c: Conversation, id: string, status: string, pendingOnly = false, fromPid?: number | null, routeId?: string): Conversation {
   if (!id || !status) return c;
   const at = c.messages.findIndex((m) => (m.peer?.dir === "out" && m.peer.msgId === id) || m.sentTo?.msgId === id);

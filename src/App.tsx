@@ -21,7 +21,7 @@ import { agentEnvs } from "./lib/agentEnv";
 import { setChatProject, setConnectorLimits } from "./lib/connectorScope";
 import NavigationRail from "./components/NavigationRail";
 import { sizeShortcut, subscribeSize } from "./lib/textSize";
-import { deliverPeer, lastPeerInput, PeerEvent, peerStatus, receivePeer } from "./lib/peerMessages";
+import { deliverPeer, lastPeerInput, PeerEvent, peerStatus, receivePeer, storePicture } from "./lib/peerMessages";
 import FindInChat from "./components/FindInChat";
 import UndoNotice, { useUndo } from "./components/UndoNotice";
 import { shortcutHint, shortcutOf, useShortcuts, type ShortcutId } from "./lib/shortcuts";
@@ -1665,6 +1665,10 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
       const id = newId();
       setConversations((prev) => receivePeer(prev, payload, id, focused, streaming));
       setInfo(`Message from ${payload.fromName}`);
+      for (const { id: file, kind, dataUrl } of payload.attachments ?? []) {
+        if (kind !== "image" || !dataUrl) continue;
+        void invoke("save_attachment", { id: file, dataUrl }).then(() => setConversations(prev => storePicture(prev, file)), () => {});
+      }
     }).then((u) => (gone ? u() : uns.push(u)));
     void listen<{ origMsgId: string; status: string; fromPid: number | null; routeId?: string }>("alter://peer-status", ({ payload }) => {
       if (gone || !payload.fromPid) return;
