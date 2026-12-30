@@ -98,8 +98,8 @@ fn remote_branch(cwd: &Path, from: &str) -> Option<(String, String)> {
 }
 
 fn head(cwd: &Path) -> Result<String, String> {
-    git(cwd, &["rev-parse", "--verify", "HEAD"]).map_err(|e| {
-        if e.contains("Needed a single revision") { "This repository has no commits yet. Make a first commit, then try again.".into() } else { e }
+    git(cwd, &["rev-parse", "--verify", "--quiet", "HEAD"]).map_err(|e| {
+        if e.is_empty() { "This repository has no commits yet. Make a first commit, then try again.".into() } else { e }
     })
 }
 
