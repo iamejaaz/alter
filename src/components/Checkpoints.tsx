@@ -193,7 +193,7 @@ function TurnReview({ chat, turn, busy, changed }: { chat: string; turn: Turn; b
       <summary className="flex cursor-pointer list-none items-start gap-2 rounded-lg p-2 text-[length:var(--type-ui)] leading-5 hover:bg-[var(--panel)]">
         <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">
           <span className="line-clamp-2 text-[var(--txt)]">{turn.restore ? "Files put back" : turn.title || "A turn"}</span>
-          <span className="block text-xs text-[var(--txt-faint)]">{when(turn.at)} · {fileCount(turn.count)}</span>
+          <span className="block text-xs text-[var(--txt-faint)]">{when(turn.at)} · {turn.count ? fileCount(turn.count) : "Nothing to undo"}</span>
         </span>
         <span aria-hidden className="grid h-5 shrink-0 place-items-center text-[var(--txt-faint)] group-open:rotate-90"><IconChevronRight /></span>
       </summary>
@@ -208,9 +208,9 @@ function TurnReview({ chat, turn, busy, changed }: { chat: string; turn: Turn; b
         {!!turn.lost?.length && <p className="py-1 text-[var(--txt-dim)] [overflow-wrap:anywhere]">Alter could not read {turn.lost.join(", ")} after this turn, so changes there cannot be undone here.</p>}
         {note && <p role="status" className="py-1 text-[var(--txt-dim)] [overflow-wrap:anywhere]">{note}</p>}
         {error && <p role="alert" className="py-1 text-[var(--danger)]">{error}</p>}
-        <button className={small + " mt-1.5"} disabled={busy} aria-disabled={working} title={busy ? "Wait for this chat to finish" : undefined} onClick={() => void undo()}>
+        {turn.count > 0 && <button className={small + " mt-1.5"} disabled={busy} aria-disabled={working} title={busy ? "Wait for this chat to finish" : undefined} onClick={() => void undo()}>
           {working ? "Putting back…" : turn.restore ? "Undo this step" : "Undo this turn"}
-        </button>
+        </button>}
       </div>
     </details>
   );

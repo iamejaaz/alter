@@ -75,6 +75,10 @@ impl Point {
         joined(&self.name, file)
     }
 
+    fn empty(&self) -> bool {
+        self.files.is_empty() && self.skipped == 0 && !self.lost
+    }
+
     fn change(&self, shown: &str) -> Option<&Change> {
         self.files.iter().find(|f| self.shown(&f.path) == shown)
     }
@@ -533,11 +537,11 @@ fn end(base: &Path, chat: &str, turn: &str, seconds: u64) -> Result<Vec<Point>, 
             }
         }
     }
-    done.sort_by_key(|p| p.files.is_empty() && !p.lost);
-    for empty in done.iter().skip(1).filter(|p| p.files.is_empty() && !p.lost) {
+    done.sort_by_key(Point::empty);
+    for empty in done.iter().skip(1).filter(|p| p.empty()) {
         let _ = fs::remove_dir_all(chat_dir.join(&empty.id));
     }
-    let kept = done.iter().filter(|p| !p.files.is_empty() || p.lost).count().max(1);
+    let kept = done.iter().filter(|p| !p.empty()).count().max(1);
     done.truncate(kept);
     Ok(done)
 }
@@ -905,7 +909,7 @@ fn listed(points: &[Point]) -> Turn {
 
 fn turns(base: &Path, chat: &str) -> Vec<Turn> {
     let done: Vec<_> = points(base, chat).into_iter().filter(|p| p.until.is_some()).collect();
-    done.chunk_by(|a, b| a.turn == b.turn).rev().filter(|t| t.iter().any(|p| !p.files.is_empty())).map(listed).collect()
+    done.chunk_by(|a, b| a.turn == b.turn).rev().filter(|t| t.iter().any(|p| !p.files.is_empty() || p.skipped > 0)).map(listed).collect()
 }
 
 fn base() -> PathBuf {
@@ -1253,6 +1257,14 @@ mod tests {
         assert_eq!(lab.text("sub/note.txt"), "one\r\ntwo\r\n");
         assert_eq!((lab.text("sub/large"), lab.text("outside")), ("small now".into(), "1".into()));
         assert!(!sub.join("ran").exists() && !repo.join("ran").exists());
+        let id = begin(&lab.base, "other", &sub, "", 60).unwrap().remove(0).id;
+        assert!(turns(&lab.base, "other").is_empty());
+        lab.finish("other", &id);
+        assert!(turns(&lab.base, "other").is_empty());
+        let id = begin(&lab.base, "other", &sub, "", 60).unwrap().remove(0).id;
+        fs::remove_file(sub.join("kept-large")).unwrap();
+        lab.finish("other", &id);
+        assert_eq!((turns(&lab.base, "other")[0].count, turns(&lab.base, "other")[0].skipped), (0, 1));
     }
 
     #[test]
