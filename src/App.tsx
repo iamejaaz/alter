@@ -189,6 +189,7 @@ const keepRecentRuns = (chats: Conversation[], inUse: (id: string) => boolean) =
     list.sort((a, b) => b.createdAt - a.createdAt).slice(RUNS_KEPT).map(c => c.id)));
   return old.size ? chats.filter(c => !old.has(c.id)) : chats;
 };
+const caretToEnd = (field: HTMLTextAreaElement | null) => field?.setSelectionRange(field.value.length, field.value.length);
 const plainReply = (m: Message) => m.role === "assistant" && !m.peer && !m.handoff && !m.summary && !m.needsClaudeCode && !m.sentTo;
 
 const newReply = (messages: Message[]) => messages.some(m => m.followUpId ||
@@ -4081,7 +4082,10 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     });
     setQuote(m.quote ?? null);
     setInput(m.content);
-    setTimeout(() => composerRef.current?.focus(), 0);
+    setTimeout(() => {
+      composerRef.current?.focus();
+      caretToEnd(composerRef.current);
+    }, 0);
     setAttachments(m.attachments ?? []);
   };
 
@@ -6201,7 +6205,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
                       </span>
                       {item.quote && <blockquote className="mb-1 truncate border-l-2 pl-2 text-xs">{item.quote}</blockquote>}
                       {item.editDraft !== undefined ? (
-                        <textarea aria-label="Scheduled message" autoFocus rows={3}
+                        <textarea ref={caretToEnd} aria-label="Scheduled message" autoFocus rows={3}
                           className="w-full min-w-[12rem] resize-y rounded bg-[var(--panel)] p-2 text-[var(--txt)]"
                           value={item.editDraft} onChange={e => editScheduled(item, { editDraft: e.target.value })}
                           onKeyDown={e => {
