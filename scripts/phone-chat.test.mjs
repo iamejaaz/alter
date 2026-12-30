@@ -175,6 +175,13 @@ test("an answer that was stopped says so, also before its first word", () => {
   assert.deepEqual([notice([{ role: "assistant", content: "Done" }]), notice([], { running: true }), notice([], { error: "No" })], ["", "", ""]);
 });
 
+test("the phone says when waiting messages are paused", () => {
+  const notice = (from, more, running = false) => phoneViewOf({ chat: chat({ messages: [{ role: "user", content: "hi", failed: "boom" }], queue: from.map(from => ({ text: "next", from })), queueHeld: "stopped", ...more }), cards: [], running, connected: true, mode: "auto" }).notice;
+  assert.match(notice(["phone"]), /paused\. To go on, send another message or click Resume queue/);
+  for (const mac of [notice(["phone", undefined]), notice(["phone"], { queueHeld: "limit" })]) assert.match(mac, /paused\. To go on, click Resume queue/);
+  assert.deepEqual([notice(["phone"], { queueHeld: undefined }), notice(["phone"], {}, true), notice([])], ["", "", ""]);
+});
+
 test("a message with a picture or a file says so on the phone", () => {
   const picture = { id: "a", kind: "image", name: "a.png" };
   const messages = [{ role: "user", content: "", attachments: [picture] }, { role: "assistant", content: "ok", pictures: ["x", "y"] }, { role: "user", content: "read", attachments: [picture, { id: "b", kind: "file", name: "budget.xlsx" }] }, { role: "user", content: "" }];

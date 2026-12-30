@@ -81,13 +81,17 @@ export function phoneViewOf({ chat, cards, running, step = "", error = "", notic
   const last = chat.messages.filter(m => !m.hidden).pop();
   const stopped = last?.stopped || !!last && !last.peer && !last.handoff && (last.role !== "assistant" || !last.content);
   const problem = error || failed;
+  const queued = (chat.queue ?? []).filter(q => !q.autoFixPr);
+  const sendMore = chat.queueHeld === "stopped" && chat.queue?.every(q => q.from === "phone");
+  const held = !running && chat.queueHeld && queued.length
+    ? `Waiting messages are paused. To go on, ${sendMore ? "send another message or " : ""}click Resume queue in Alter on your Mac.` : "";
   return {
     chat: chat.id, title: chat.title, mode, forced, running, run: running ? chat.activeRun?.id ?? "" : "", step: running ? stepWords(step).slice(0, 200) : "",
-    notice: notice || (!running && !error && !failed && stopped ? "Stopped." : ""), error: problem === FOLDER_GONE ? FOLDER_GONE_PHONE : problem,
+    notice: [notice, held].filter(Boolean).join("\n") || (!running && !error && !failed && stopped ? "Stopped." : ""), error: problem === FOLDER_GONE ? FOLDER_GONE_PHONE : problem,
     blocked: connected ? "" : "The connection of this chat was removed. Open Alter on your Mac and choose another one.",
     queued: [
       ...(running ? chat.followUps ?? [] : []).map(f => ({ text: f.text, req: f.req ?? "" })),
-      ...(chat.queue ?? []).filter(q => !q.autoFixPr).map(q => ({ text: (q.display ?? q.text) || filesOf(q.attachments), req: q.req ?? "" })),
+      ...queued.map(q => ({ text: (q.display ?? q.text) || filesOf(q.attachments), req: q.req ?? "" })),
     ],
     count: said.length, messages: pageOf(said, said.length), asks: cards,
   };
