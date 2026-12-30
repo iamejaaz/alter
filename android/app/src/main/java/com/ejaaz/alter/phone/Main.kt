@@ -40,6 +40,7 @@ abstract class Screen(val app: Main) {
 }
 
 private const val KEEP = 60_000L
+private const val NEW = ""
 
 class Main : Activity() {
     lateinit var look: Look
@@ -134,7 +135,11 @@ class Main : Activity() {
     fun unlocked() {
         home()
         Link.start(this)
-        lastChat?.let { if (!Store.openWaiting) open(it) }
+        if (!Store.openWaiting) when (val chat = lastChat) {
+            null -> Unit
+            NEW -> push(NewScreen(this))
+            else -> open(chat)
+        }
         lastChat = null
         askNotices()
     }
@@ -317,7 +322,7 @@ class Main : Activity() {
         super.onStop()
         if (now !== this) return
         left = SystemClock.elapsedRealtime()
-        lastChat = Store.talk?.chat ?: lastChat
+        if (Store.link != null) lastChat = Store.talk?.chat ?: NEW.takeIf { stack.any { it is NewScreen } }
         Store.leave()
         Link.stop()
         if (Store.link != null) handler.postDelayed(forget, KEEP)
