@@ -4063,19 +4063,22 @@ const CODEX_FILES: &[&str] = &[".codex"];
 fn folder_runs_code(cwd: &std::path::Path, files: &[&str]) -> bool {
     let home = std::path::PathBuf::from(std::env::var("HOME").unwrap_or_default());
     let home = home.canonicalize().unwrap_or(home);
-    let main = main_checkout(cwd);
+    let git = git_folder(cwd);
     let real = cwd.canonicalize().unwrap_or_else(|_| cwd.to_path_buf());
-    cwd.ancestors().chain(real.ancestors()).chain(main.iter().flat_map(|dir| dir.ancestors())).filter(|dir| dir.canonicalize().map_or(*dir != home, |dir| dir != home)).any(|dir| files.iter().any(|file| dir.join(file).exists()))
+    cwd.ancestors().chain(real.ancestors()).chain(git.iter().flat_map(|dir| dir.ancestors())).filter(|dir| dir.canonicalize().map_or(*dir != home, |dir| dir != home)).any(|dir| files.iter().any(|file| dir.join(file).exists()))
 }
 
-fn main_checkout(cwd: &std::path::Path) -> Option<std::path::PathBuf> {
+fn git_folder(cwd: &std::path::Path) -> Option<std::path::PathBuf> {
     let dir = cwd.canonicalize().unwrap_or_else(|_| cwd.to_path_buf());
-    let git = dir.ancestors().find_map(|d| {
+    dir.ancestors().find_map(|d| {
         let link = std::fs::read_to_string(d.join(".git")).ok()?;
         let git = d.join(link.trim().strip_prefix("gitdir:")?.trim());
         Some(git.canonicalize().unwrap_or(git))
-    })?;
-    git.ancestors().find(|a| a.file_name().is_some_and(|n| n == ".git")).and_then(|a| a.parent()).map(|p| p.to_path_buf())
+    })
+}
+
+fn main_checkout(cwd: &std::path::Path) -> Option<std::path::PathBuf> {
+    git_folder(cwd)?.ancestors().find(|a| a.file_name().is_some_and(|n| n == ".git")).and_then(|a| a.parent()).map(|p| p.to_path_buf())
 }
 
 fn codex_untrusted(cwd: &std::path::Path) -> String {
@@ -4235,6 +4238,13 @@ fn project_settings_need_trust_once_per_folder() {
     std::fs::create_dir_all(repo.join(".git/worktrees/task")).unwrap();
     std::fs::write(tree.join(".git"), "gitdir: ../../repo/.git/worktrees/task\n").unwrap();
     assert_eq!(trust_root(&tree, &worktrees), repo);
+    let (bare, tree) = (base.join("bare"), base.join("tree"));
+    std::fs::create_dir_all(bare.join("worktrees/tree")).unwrap();
+    std::fs::create_dir_all(&tree).unwrap();
+    std::fs::write(tree.join(".git"), "gitdir: ../bare/worktrees/tree\n").unwrap();
+    assert!(!folder_runs_code(&tree, CLAUDE_CODE_FILES));
+    std::fs::create_dir_all(bare.join(".claude/skills")).unwrap();
+    assert!(folder_runs_code(&tree, CLAUDE_CODE_FILES));
     assert!(folder_listed(&[repo.clone()], &repo.join("src")));
     assert!(!folder_listed(&[repo.join("src")], &repo));
 }
