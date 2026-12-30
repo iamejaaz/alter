@@ -70,9 +70,12 @@ function wantedRights({ network, more }: NonNullable<ToolAsk["rights"]>): string
     wants.push("use the network");
   }
   if (more.fileSystem) {
-    if (!onlyHas(more.fileSystem, ["read", "write"])) return null;
-    const read = pathsIn(more.fileSystem.read);
-    const write = pathsIn(more.fileSystem.write);
+    if (!onlyHas(more.fileSystem, ["read", "write", "entries"])) return null;
+    const entries = (more.fileSystem.entries ?? []) as { access: string; path: { type: string; path: string } }[];
+    if (!Array.isArray(entries) || !entries.every((e) => ["read", "write"].includes(e?.access) && e.path?.type === "path")) return null;
+    const all = (old: unknown, access: string) => pathsIn([...new Set([...pathsIn(old) ?? [""], ...entries.filter((e) => e.access === access).map((e) => e.path.path)])]);
+    const read = all(more.fileSystem.read, "read");
+    const write = all(more.fileSystem.write, "write");
     if (!read || !write) return null;
     if (read.length) wants.push(`read ${read.join(", ")}`);
     if (write.length) wants.push(`change ${write.join(", ")}`);
