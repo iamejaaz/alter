@@ -1182,7 +1182,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
       let i = at;
       for (let size = 0, n = historyPageSize / 2; n && size < foundChars && renderItems[i + by]; n--) {
         const item = renderItems[i += by];
-        size += item.kind === "msg" ? item.m.content.length : 400;
+        size += item.kind === "msg" ? Math.min(item.m.content.length, item.m.role === "user" ? 3000 : Infinity) : 400;
       }
       return i;
     };
