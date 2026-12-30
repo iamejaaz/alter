@@ -100,7 +100,7 @@ export default function ExtensionPage({ state }: { state: ExtensionState }) {
       </p>
       {!!state.twice?.length && (
         <p role="status" className="pt-1 text-[0.8125rem] text-[var(--txt)]">
-          Alter is added twice in {state.twice.join(" and ")}, so a chat may use either copy. Open the extensions page there and remove the copy you do not need.
+          Two copies of Alter are connected in {state.twice.join(" and ")}, so a chat may use either one. If both are in the same profile, open the extensions page there and remove the copy you do not need.
         </p>
       )}
       {at === 0 && (

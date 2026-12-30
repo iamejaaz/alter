@@ -199,7 +199,7 @@ const assert = require("node:assert/strict");
       await heading("Chrome is connected");
       await page.evaluate(() => { window.linked = ["Brave", "Chrome"]; });
       await page.getByText("Extension connected in Brave and Chrome.", { exact: true }).waitFor();
-      const twice = page.getByText("Alter is added twice in Chrome", { exact: false });
+      const twice = page.getByText("Two copies of Alter are connected in Chrome", { exact: false });
       assert.equal(await twice.count(), 0);
       await page.evaluate(() => { window.twice = ["Chrome"]; });
       await twice.waitFor();
