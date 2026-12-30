@@ -62,7 +62,7 @@ class Answering(ask: Ask) {
 data class Queued(val text: String, val req: String)
 
 enum class Going { SENDING, SENT, UNSURE, FAILED }
-class Out(val id: String, val chat: String, val text: String, val mode: String, var going: Going, var why: String = "")
+class Out(val id: String, val chat: String, val text: String, val mode: String, var going: Going, var why: String = "", val was: String = "")
 
 data class Fresh(val id: String, val project: String = "", val name: String = "", val text: String = "", val going: Going? = null, val why: String = "")
 
@@ -289,7 +289,7 @@ object Store {
             next = old.optString("next")
             old.optJSONObject("drafts")?.let { d -> d.keys().forEach { drafts[it] = d.optString(it) } }
             old.optJSONObject("read")?.let { r -> r.keys().forEach { read[it] = r.optLong(it) } }
-            old.optJSONArray("outs").objects().forEach { outs += Out(it.optString("id"), it.optString("chat"), it.optString("text"), it.optString("mode"), Going.UNSURE) }
+            old.optJSONArray("outs").objects().forEach { outs += Out(it.optString("id"), it.optString("chat"), it.optString("text"), it.optString("mode"), Going.UNSURE, was = it.optString("was")) }
             old.optJSONObject("fresh")?.let { fresh = Fresh(it.optString("id"), it.optString("project"), it.optString("name"), it.optString("text"), if (it.optBoolean("tried")) Going.UNSURE else null) }
         }
         changed()
@@ -302,7 +302,7 @@ object Store {
             if (!now) delay(1500)
             val all = JSONObject().put("chats", JSONArray((rows ?: return@launch).map { it.json() })).put("next", next).put("drafts", JSONObject(drafts.filterValues { it.isNotBlank() })).put("read", JSONObject(read.filterValues { it > 0 }))
                 .put("fresh", fresh.let { JSONObject().put("id", it.id).put("project", it.project).put("name", it.name).put("text", it.text).put("tried", it.going != null && it.why.isEmpty()) })
-                .put("outs", JSONArray(outs.map { JSONObject().put("id", it.id).put("chat", it.chat).put("text", it.text).put("mode", it.mode) }))
+                .put("outs", JSONArray(outs.map { JSONObject().put("id", it.id).put("chat", it.chat).put("text", it.text).put("mode", it.mode).put("was", it.was) }))
             withContext(Dispatchers.IO) {
                 if (!paired) return@withContext
                 val part = File(saved.path + ".part")
@@ -601,7 +601,13 @@ object Store {
         val mine = outs.filter { it.chat == t.chat }
         if (mine.isEmpty()) return
         val there = t.messages.values.map { it.req } + t.queued.map { it.req }
-        if (outs.removeAll(mine.filter { it.id in there }.toSet())) save()
+        if (outs.removeAll(mine.filter { it.id in there || it.was.isNotEmpty() && it.was in there }.toSet())) save()
+    }
+
+    fun unsure(t: Talk, waiting: List<Queued>) {
+        outs += waiting.filter { q -> q.req.isNotEmpty() && outs.none { it.was == q.req } }.map { Out(UUID.randomUUID().toString(), t.chat, it.text, t.mode, Going.UNSURE, was = it.req) }
+        save(true)
+        back()
     }
 
     fun did(chat: String, text: String) {
