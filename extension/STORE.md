@@ -62,7 +62,7 @@ A reason can have 1,000 characters.
 
 ### Remote code
 
-**No.** Choose "No, I am not using remote code". All code of the store copy is in the package. The app sends only the name of a tool in the package and its values. The field for a justification stays empty.
+**No.** Choose "No, I am not using remote code". All code of the store copy is in the package. What the app sends is data: the name of a tool in the package and its values, chat messages, and the names and sites of plugin buttons. The field for a justification stays empty.
 
 ### Data use
 
