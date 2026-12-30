@@ -1247,19 +1247,32 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
   };
 
   const overlayRef = useRef<HTMLDivElement>(null);
+  const spokenTop = useRef<number>();
   const nativeSizing = CSS.supports("field-sizing", "content");
   const resizeComposer = useCallback(() => {
     const el = composerRef.current;
     if (!el) return;
+    const keepTop = () => {
+      if (spokenTop.current !== undefined) el.scrollTop = spokenTop.current;
+      spokenTop.current = undefined;
+    };
     if (nativeSizing && !overlayRef.current) {
       el.style.removeProperty("height");
-      return;
+      return keepTop();
     }
     el.style.height = "auto";
-    el.style.height = Math.min(Math.max(el.scrollHeight, overlayRef.current?.scrollHeight ?? 0), 200) + "px";
     const overlay = overlayRef.current;
     const end = overlay?.querySelector<HTMLElement>("[data-spoken-end]");
-    if (overlay) overlay.scrollTop = end ? end.offsetTop + end.offsetHeight + 10 - overlay.clientHeight : overlay.scrollHeight;
+    const height = Math.max(el.scrollHeight, overlay?.scrollHeight ?? 0);
+    el.style.height = (end ? height : Math.min(height, 200)) + "px";
+    const view = el.closest("[data-composer-view]");
+    if (!end || !overlay || !view) {
+      if (overlay) overlay.scrollTop = overlay.scrollHeight;
+      return keepTop();
+    }
+    if (overlay.scrollHeight > height) el.style.height = overlay.scrollHeight + "px";
+    view.scrollTop = end.offsetTop + end.offsetHeight + 10 - view.clientHeight;
+    spokenTop.current = view.scrollTop;
   }, [nativeSizing]);
   const resizeFrame = useRef<number | null>(null);
   useLayoutEffect(() => {
@@ -6603,7 +6616,8 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
                     ))}
                   </div>
                 )}
-                <div className="relative min-w-0">
+                <div data-composer-view onScroll={(e) => { if (dictating && e.target === e.currentTarget) spokenTop.current = e.currentTarget.scrollTop; }} className={`min-w-0 ${dictating ? "max-h-[200px] overflow-y-auto" : ""}`}>
+                <div className="relative">
                   {(dictating || nextHint) && (
                     <div
                       ref={overlayRef}
@@ -6631,7 +6645,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
                   key={fieldKey}
                   ref={composerRef}
                   defaultValue={input}
-                  style={dictating ? { caretColor: "transparent", color: "transparent" } : undefined}
+                  style={dictating ? { caretColor: "transparent", color: "transparent", maxHeight: "none" } : undefined}
                   onMouseDown={(e) => {
                     if (place && overlayRef.current) pointAtSpoken(e, overlayRef.current, [place.start.length, place.start.length + place.picked.length], (span) => {
                       spokenHold.current = span;
@@ -6774,6 +6788,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
                   title="Type / for commands or @ for files, chats, projects and Claude Code sessions"
                   className={`relative block w-full resize-none bg-transparent composer-text focus:outline-none placeholder:text-[var(--txt-faint)] ${dictating ? "selection:bg-transparent" : ""}`}
                 />
+                </div>
                 </div>
               </div>
               <div className="composer-controls flex h-10 min-w-0 items-center gap-0.5 px-2 pb-1 text-[length:var(--type-meta)] [container-type:inline-size]">

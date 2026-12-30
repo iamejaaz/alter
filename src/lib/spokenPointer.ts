@@ -4,9 +4,10 @@ type Span = [number, number];
 let pressed: { shown: HTMLElement; value: string; char?: number; at: number } | undefined;
 
 function hit(field: HTMLTextAreaElement, shown: HTMLElement, gap: number, x: number, y: number) {
-  const box = shown.getBoundingClientRect();
-  if (y < box.top) shown.scrollTop -= 12;
-  if (y > box.bottom) shown.scrollTop += 12;
+  const view = shown.closest("[data-composer-view]") ?? shown;
+  const box = view.getBoundingClientRect();
+  if (y < box.top) view.scrollTop -= 12;
+  if (y > box.bottom) view.scrollTop += 12;
   x = Math.max(box.left + 1, Math.min(box.right - 2, x));
   y = Math.max(box.top + 1, Math.min(box.bottom - 2, y));
   shown.style.pointerEvents = "auto";
@@ -40,7 +41,7 @@ function wordAt(value: string, char: number): Span {
 }
 
 export function pointAtSpoken(e: ReactMouseEvent<HTMLTextAreaElement>, shown: HTMLElement, place: Span, hold: (span?: Span) => void) {
-  if (e.button !== 0 || e.nativeEvent.offsetX >= e.currentTarget.clientWidth) return;
+  if (e.button !== 0) return;
   const field = e.currentTarget;
   const { value, selectionStart, selectionEnd } = field;
   const gap = place[1];
