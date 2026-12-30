@@ -907,8 +907,9 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
   const openFile = useRef<(file?: FileRef) => void>(() => {});
   openFile.current = file => {
     if (!file) return;
-    if (!cwd) return setError("Attach a folder to this chat to open its files.");
-    openFileIn(cwd, file).catch(e => setError(String(e)));
+    showCommandError(null);
+    if (!cwd) return showCommandError("Attach a folder to this chat to open its files.");
+    openFileIn(cwd, file).catch(e => showCommandError(String(e)));
   };
   const openTerminal = () => {
     if (!cwd) return setError("Attach a folder to this chat first.");

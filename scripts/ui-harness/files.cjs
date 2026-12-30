@@ -39,6 +39,7 @@ const assert = require("node:assert/strict");
         log.push(cmd);
         if (cmd === "open_external") window.opened = args.url;
         if (cmd === "installed_editors") return window.editors ?? [{ id: "vscode", name: "VS Code" }, { id: "zed", name: "Zed" }];
+        if (cmd === "stream_chat") throw "HTTP 400: The request failed.";
         if (cmd === "terminal_start") return "shell";
         if (cmd === "terminal_io") return [];
         if (cmd === "open_in") {
@@ -70,12 +71,14 @@ const assert = require("node:assert/strict");
     assert.deepEqual(await opened(5), { cwd, file: "report.ts", editor: "vscode" });
     assert.equal(await page.locator(".file-ref").count(), 2);
     await link("hosts").click();
-    await page.getByText("This file is outside the project folder.").waitFor();
+    const outside = page.getByText("This file is outside the project folder.");
+    await outside.waitFor();
     await link("docs").click();
     assert.equal(await page.evaluate(() => window.opened), "https://example.com/docs.py");
     await page.evaluate(() => { window.editors = []; window.dispatchEvent(new Event("focus")); });
     await link("login.py").click();
     assert.deepEqual(await opened(7), { cwd, file: "src/login.py", line: 40 });
+    await outside.waitFor({ state: "hidden" });
     await shot("file-links");
 
     const work = page.getByRole("complementary", { name: "Work", exact: true });
@@ -96,6 +99,12 @@ const assert = require("node:assert/strict");
     await link("app").click();
     await page.getByText("Attach a folder to this chat to open its files.").waitFor();
     assert.equal(await page.evaluate(() => window.openedIn.length), 7);
+    await sidebar.getByText("Fix the login redirect", { exact: true }).click();
+    await page.locator(".chat-composer textarea").first().fill("Try again");
+    await page.keyboard.press("Enter");
+    await page.getByText(/^Failed ·/).waitFor();
+    await link("hosts").click();
+    await outside.waitFor();
     assert.deepEqual(errors, []);
     console.log("Passed file links in an editor and in the file manager, and saved state of the removed file views");
   } finally {
