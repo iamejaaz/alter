@@ -3177,7 +3177,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
             },
             commands => setConvInfo(convId!, `Stopped when this turn ended: ${commands.join(", ")}`),
             () => { if (workDir) setUntrustedFolders(list => [...new Set([...list, `codex:${workDir}`])]); },
-            !!userMsg.req
+            !!userMsg.req || opts?.resumed?.source === "automatic"
           );
           const reply: Message = { ...assistantMessage(restoredText(r.content)), localReply: "codex", pictures: r.pictures.length ? r.pictures : undefined, stopped: r.interrupted || halted() || undefined,
             sessionPoint: pointAt(r.threadId, r.at), localUsage: localUsage(r.threadId, settings.model, r.tokens, r.capacity) };
@@ -3253,7 +3253,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
           !!userMsg.woke, speed,
           alone, writeDetail, !!forked, rewind,
           asGoal ?? (goalHere?.status === "open" ? goalHere.text : undefined), asGoal && ccPrompt !== goalPrompt(asGoal) ? ccPrompt : undefined, recordGoal,
-          !!localConn?.claudeInChrome && !opts?.routineId && !priorConv?.routineId && !userMsg.autoFixPr, recordModelSwitch, recordModel, open, recordMode, !!userMsg.req
+          !!localConn?.claudeInChrome && !opts?.routineId && !priorConv?.routineId && !userMsg.autoFixPr, recordModelSwitch, recordModel, open, recordMode, !!userMsg.req || opts?.resumed?.source === "automatic"
         );
         const reply: Message = { ...assistantMessage(restoredText(content)), localReply: userMsg.woke && destination?.connectionId !== settings.activeConnectionId ? undefined : "claude", limitMessage, stopped: interrupted || halted() || undefined,
           sessionPoint: pointAt(sessionId, at), localUsage: localUsage(sessionId, ranOn, tokens, capacity) };
