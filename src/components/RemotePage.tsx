@@ -170,9 +170,9 @@ export default function RemotePage({ askFirst, onAskFirst, autostart, onAutostar
               <p className="mt-3">When you go on, your Mac asks for Touch ID or your password.</p>
             </Step>
           )}
-          {(stage === "waiting" || stage === "code" || stage === "talking") && (
+          {(stage === "waiting" || stage === "code") && (
             <Step at={2} title="Scan this code with the Alter app"
-              picture={pairing?.stage === "code" ? <Code rows={pairing.qr} label="Code to scan with the Alter app" /> : <div className="grid h-48 w-48 max-w-full shrink-0 place-items-center rounded-lg bg-[var(--panel)]">{stage === "waiting" ? "Making a code…" : "Phone found…"}</div>}
+              picture={pairing?.stage === "code" ? <Code rows={pairing.qr} label="Code to scan with the Alter app" /> : <div className="grid h-48 w-48 max-w-full shrink-0 place-items-center rounded-lg bg-[var(--panel)]">Making a code…</div>}
               helpTitle="It does not work"
               help={<ul className="list-disc space-y-1.5 pl-5">
                 <li>Use the Alter app, not the camera of the phone.</li>
@@ -187,6 +187,11 @@ export default function RemotePage({ askFirst, onAskFirst, autostart, onAutostar
                 <li>Point the phone at this code.</li>
               </ol>
               {stage === "code" && <p className="mt-3 tabular-nums">This code works for {left} more. Do not share a picture of it.</p>}
+            </Step>
+          )}
+          {stage === "talking" && (
+            <Step at={2} title="Phone found" actions={cancel}>
+              <p role="status">Confirm two times on your phone with your fingerprint or PIN. Then your phone shows a number.</p>
             </Step>
           )}
           {pairing?.stage === "number" && (
