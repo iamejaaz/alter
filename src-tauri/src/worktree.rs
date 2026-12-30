@@ -249,7 +249,8 @@ fn default_branches(cwd: &Path) -> Vec<String> {
 
 fn starts(cwd: &Path) -> Result<Starts, String> {
     head(cwd)?;
-    let listed = git(cwd, &["for-each-ref", "--sort=-committerdate", "--count=80", "--format=%(refname)|%(symref)", "refs/heads", "refs/remotes"])?;
+    let newest = |root| git(cwd, &["for-each-ref", "--sort=-committerdate", "--count=80", "--format=%(refname)|%(symref)", root]);
+    let listed = newest("refs/heads")? + "\n" + &newest("refs/remotes")?;
     let latest: Vec<String> = default_branches(cwd).into_iter().filter(|name| name.starts_with("refs/remotes/")).collect();
     Ok(Starts {
         current: git(cwd, &["branch", "--show-current"]).ok().filter(|name| !name.is_empty()),
@@ -374,6 +375,9 @@ fn a_worktree_can_start_from_the_newest_remote_code_on_a_named_branch() {
     let options = starts(&repo).unwrap();
     assert_eq!((options.current.as_deref(), options.latest.as_slice()), (Some("develop"), &["refs/remotes/origin/develop".to_string()][..]));
     assert_eq!(options.branches, ["refs/heads/develop"]);
+    for n in 0..90 { git(&repo, &["update-ref", &format!("refs/remotes/origin/bot/{n}"), "HEAD"]).unwrap(); }
+    let options = starts(&repo).unwrap();
+    assert_eq!((options.branches[0].as_str(), options.branches.len()), ("refs/heads/develop", 80));
     let start = |branch: &str, from: &str| create(&repo, &base, &Start { branch: Some(branch.into()), from: Some(from.into()) });
     let (folder, branch) = start("fix/print-bug", "refs/remotes/origin/develop").unwrap();
     let folder = Path::new(&folder);
