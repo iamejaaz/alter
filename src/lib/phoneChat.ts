@@ -1,6 +1,6 @@
 import type { ToolAsk } from "./api";
 import { askTitle, str } from "./askText";
-import { FOLDER_GONE, FOLDER_GONE_PHONE } from "./folderGone";
+import { FOLDER_GONE, FOLDER_GONE_PHONE, FOLDER_LOCKED, FOLDER_LOCKED_PHONE } from "./folderGone";
 import { cardOf, detailOf, MAX_DETAIL, plainText, spoken, stepWords, withoutNotes, type PanelCard } from "./panelChat";
 import type { Attachment, Conversation, Message, Mode } from "./store";
 
@@ -87,7 +87,7 @@ export function phoneViewOf({ chat, cards, running, step = "", error = "", notic
     ? `Waiting messages are paused. To go on, ${sendMore ? "send another message or " : ""}click Resume queue in Alter on your Mac.` : "";
   return {
     chat: chat.id, title: chat.title, mode, forced, running, run: running ? chat.activeRun?.id ?? "" : "", step: running ? stepWords(step).slice(0, 200) : "",
-    notice: [notice, held].filter(Boolean).join("\n") || (!running && !error && !failed && stopped ? "Stopped." : ""), error: problem === FOLDER_GONE ? FOLDER_GONE_PHONE : problem,
+    notice: [notice, held].filter(Boolean).join("\n") || (!running && !error && !failed && stopped ? "Stopped." : ""), error: problem === FOLDER_GONE ? FOLDER_GONE_PHONE : problem.startsWith(FOLDER_LOCKED) ? FOLDER_LOCKED_PHONE : problem,
     blocked: connected ? "" : "The connection of this chat was removed. Open Alter on your Mac and choose another one.",
     queued: [
       ...(running ? chat.followUps ?? [] : []).map(f => ({ text: f.text, req: f.req ?? "" })),
