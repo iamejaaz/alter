@@ -88,6 +88,7 @@ class ScanScreen(app: Main, private val found: (String) -> Unit) : Screen(app), 
         return FrameLayout(app).apply {
             setBackgroundColor(Color.BLACK)
             isClickable = true
+            silent()
             addView(preview, FILL, FILL)
             addView(Window(app), FILL, FILL)
             addView(bar, FILL, WRAP)

@@ -118,7 +118,7 @@ class Composer(app: Main, start: String, hint: String, typed: (String) -> Unit, 
 
     init {
         low = false
-        addView(box.apply { background = shape(look.box, dp(26).toFloat(), look.line, dp(1)); setOnClickListener { field.requestFocus() } }.at())
+        addView(box.apply { background = shape(look.box, dp(26).toFloat(), look.line, dp(1)); setOnClickListener { field.requestFocus() }; silent() }.at())
     }
 
     private fun round(id: Int, name: String, back: Int, color: Int, tap: () -> Unit) = FrameLayout(context).apply {
@@ -201,7 +201,7 @@ class ChatScreen(app: Main, val chat: String) : Screen(app) {
             addOnLayoutChangeListener { _, _, t, _, b, _, ot, _, ob -> if (b - t != ob - ot && stuck) post { bottom() } }
         }
         down = app.iconButton(look, R.drawable.ic_down, "Go to the newest message") { stuck = true; bottom() }.apply {
-            press(look, 22, shape(look.raised, dp(22).toFloat(), look.line, dp(1)))
+            press(look, 24, shape(look.raised, dp(24).toFloat(), look.line, dp(1)))
             elevation = dp(4).toFloat()
             show(!stuck)
         }
@@ -213,12 +213,13 @@ class ChatScreen(app: Main, val chat: String) : Screen(app) {
             FrameLayout(app).apply {
                 addView(list, FILL, FILL)
                 addView(blank, FILL, FILL)
-                addView(down.over(44, 44, Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL, b = 10))
+                addView(down.over(48, 48, Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL, b = 10))
             }.at(h = 0, weight = 1f),
             cards, blocked, composer,
         )
         page.setBackgroundColor(look.ground)
         page.isClickable = true
+        page.silent()
         return page
     }
 
@@ -633,7 +634,7 @@ class ChatScreen(app: Main, val chat: String) : Screen(app) {
         init {
             pad(20, 8, 20, 8)
             addView(app.column(
-                app.row(lang.at(0, WRAP, 1f, l = 16), copy.at(48, 44)),
+                app.row(lang.at(0, WRAP, 1f, l = 16), copy.at(48, 48)),
                 HorizontalScrollView(app).apply { isHorizontalScrollBarEnabled = false; isFillViewport = true; addView(code.holds()) },
             ).apply { background = shape(look.code, dp(16).toFloat(), look.soft, dp(1)); clipToOutline = true })
         }
@@ -727,6 +728,7 @@ class TextScreen(app: Main, private val text: String, private val rich: Boolean,
         )
         page.setBackgroundColor(look.ground)
         page.isClickable = true
+        page.silent()
         return page
     }
 

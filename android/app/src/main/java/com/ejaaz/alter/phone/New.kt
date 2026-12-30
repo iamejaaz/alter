@@ -59,6 +59,7 @@ class NewScreen(app: Main) : Screen(app) {
         )
         page.setBackgroundColor(look.ground)
         page.isClickable = true
+        page.silent()
         return page
     }
 
