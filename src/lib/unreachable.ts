@@ -16,6 +16,7 @@ export function unreachable(baseUrl: string, check = "your internet connection")
 
 export function providerSentence(raw: string): string | undefined {
   const page = raw.match(/^\s*HTTP (\d{3})\s*—\s*(?:<[\s\S]*)?$/)?.[1];
+  if (page === "413") return "This message is too large for the server (HTTP 413). Remove an attachment or start a new chat.";
   if (page) return page < "500" ? `The server refused the request (HTTP ${page}). Check the Base URL in Settings, and your network or VPN.`
     : `The server could not answer the request (HTTP ${page}). Try again later.`;
   const [, http, api, body] = raw.match(/^\s*(?:HTTP (\d{3})\s*—|(?:[^{[]* )?API Error: (\d{3}))?\s*([{[][\s\S]*)$/) ?? [];
