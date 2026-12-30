@@ -152,6 +152,12 @@ test("the phone gets twenty messages with their places and ids", () => {
   assert.deepEqual(olderOf(chat({ messages }), 30).map(m => m.i)[0], 10);
 });
 
+test("an answer that was stopped says so, also before its first word", () => {
+  const notice = (last, more) => phoneViewOf({ chat: chat({ messages: [{ role: "user", content: "hi" }, ...last] }), cards: [], running: false, connected: true, mode: "auto", ...more }).notice;
+  for (const last of [[], [{ role: "tool", content: "▸ Asked: Which color? · Skipped" }], [{ role: "assistant", content: "Part", stopped: true }]]) assert.equal(notice(last), "Stopped.");
+  assert.deepEqual([notice([{ role: "assistant", content: "Done" }]), notice([], { running: true }), notice([], { error: "No" })], ["", "", ""]);
+});
+
 test("a message with a picture or a file says so on the phone", () => {
   const picture = { id: "a", kind: "image", name: "a.png" };
   const messages = [{ role: "user", content: "", attachments: [picture] }, { role: "assistant", content: "ok", pictures: ["x", "y"] }, { role: "user", content: "read", attachments: [picture, { id: "b", kind: "file", name: "budget.xlsx" }] }, { role: "user", content: "" }];

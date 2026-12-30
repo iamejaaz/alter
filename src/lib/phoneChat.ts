@@ -59,11 +59,12 @@ export function phoneViewOf({ chat, cards, running, step = "", error = "", notic
   const said = saidIn(chat, live);
   const asked = chat.messages.filter(m => m.role === "user" && !m.hidden).pop();
   const failed = running ? "" : asked?.failed ?? "";
-  const final = said[said.length - 1];
+  const last = chat.messages.filter(m => !m.hidden).pop();
+  const stopped = last?.stopped || !!last && !last.peer && !last.handoff && (last.role !== "assistant" || !last.content);
   const problem = error || failed;
   return {
     chat: chat.id, title: chat.title, mode, running, run: running ? chat.activeRun?.id ?? "" : "", step: running ? stepWords(step).slice(0, 200) : "",
-    notice: notice || (!running && !error && !failed && final?.stopped ? "Stopped." : ""), error: problem === FOLDER_GONE ? FOLDER_GONE_PHONE : problem,
+    notice: notice || (!running && !error && !failed && stopped ? "Stopped." : ""), error: problem === FOLDER_GONE ? FOLDER_GONE_PHONE : problem,
     blocked: connected ? "" : "The connection of this chat was removed. Open Alter on your Mac and choose another one.",
     queued: [
       ...(running ? chat.followUps ?? [] : []).map(f => ({ text: f.text, req: f.req ?? "" })),
