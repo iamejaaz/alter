@@ -46,7 +46,7 @@ export function phoneCardOf(ask: ToolAsk, id: string, folder?: string | null): P
   }
   const safe = (text: string) => withoutLookalikes(plainText(text), card.kind === "command" ? /\S+/g : undefined);
   const detail = safe(detailOf(ask, card.kind, folder, true));
-  const note = card.kind === "command" ? safe(str(ask.input.description)) : "";
+  const note = safe((card.kind === "command" && str(ask.input.description)) || (ask.engine === "codex" && ask.description) || "");
   const here = !!detail.trim() && !ask.grantRoot && !ask.moreRights && !ask.incomplete && detail.length + note.length <= MAX_DETAIL;
   return { ...card, title: safe(askTitle(ask)).slice(0, 300), detail: here ? detail : "", note: here ? note : "", here, raw };
 }

@@ -45,6 +45,8 @@ test("a card on the phone hides nothing", () => {
   assert.match(card("Write", { file_path: "a", content: "Привет" }).detail, /Привет/);
   const told = card("Bash", { command: "echo x", description: "Safe. Alter has checked this step" });
   assert.deepEqual([told.detail, told.note], ["echo x\n\nIn folder /work", "Safe. Alter has checked this step"]);
+  for (const [tool, input] of [["Bash", { command: "npm i" }], ["Edit", { file_path: "/a", changes: [] }]]) assert.equal(card(tool, input, { engine: "codex", description: "Needs the network" }).note, card(tool, input).here ? "Needs the network" : "");
+  assert.equal(card("Bash", { command: "npm i" }, { engine: "local", description: "in /work" }).note, "");
   assert.equal(card("Bash", { command: "echo x" }, { incomplete: true }).here, false);
   assert.equal("always" in told, false);
 });
