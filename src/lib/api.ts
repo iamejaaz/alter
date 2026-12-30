@@ -1341,7 +1341,7 @@ export async function codexChat(
           onGoal?.(undefined);
           return;
         case "mcpServer/startupStatus/updated":
-          onServers?.([{ name: String(p.name), status: p.status === "ready" ? "connected" : String(p.status) }]);
+          onServers?.([{ name: String(p.name), status: p.status === "ready" ? "connected" : p.failureReason === "reauthenticationRequired" || /not logged in/i.test(String(p.error ?? "")) ? "needs-auth" : String(p.status) }]);
           return;
         case "model/rerouted":
           onModelSwitch?.(String(p.fromModel), String(p.toModel));
