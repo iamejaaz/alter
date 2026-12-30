@@ -1,5 +1,13 @@
 # Changelog: Alter browser extension
 
+## 0.2.103
+
+- **It says what it reads and who gets it before it connects.** A browser that is already connected is not asked again.
+- **It needs fewer permissions**, and runs no script on pages you do not use it on.
+- **Fields a page marks as card details, one time codes or passwords are hidden** when a chat reads the page.
+- **It links to the Alter app when the app is missing**, and says when two copies are connected in one browser.
+- **The name of the chat stays readable** in a narrow panel with large text.
+
 ## 0.2.102
 
 - Same as 0.2.101. Only the Alter app changed.
