@@ -275,6 +275,25 @@ fn pairing_ends_on_a_wrong_number_a_refused_touch_or_cancel() {
 }
 
 #[test]
+fn pairing_tells_apart_a_phone_that_cancels_and_one_that_is_cut() {
+    many().block_on(async {
+        for (close, code) in [(5u32, "quit"), (0, "lost")] {
+            let (mac, phone) = (Mac::new(), Phone::new().await);
+            let secret = mac.code().await;
+            let (line, _) = phone.pair(&mac, &secret).await.unwrap();
+            line.conn.close(close.into(), b"");
+            for _ in 0..200 {
+                if mac.stage()["stage"] == "failed" {
+                    break;
+                }
+                tokio::time::sleep(Duration::from_millis(20)).await;
+            }
+            assert_eq!(mac.stage()["code"], code);
+        }
+    });
+}
+
+#[test]
 fn an_old_code_and_guessed_secrets_are_refused() {
     many().block_on(async {
         let mac = Mac::new();

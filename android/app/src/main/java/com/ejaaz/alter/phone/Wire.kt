@@ -58,9 +58,9 @@ class Wire private constructor(private val end: Endpoint, private val connection
 
     fun removed() = removed(connection)
 
-    suspend fun close() = withContext(NonCancellable) {
+    suspend fun close(why: Long = 0) = withContext(NonCancellable) {
         withTimeoutOrNull(1500) {
-            runCatching { connection.close(0L, ByteArray(0)) }
+            runCatching { connection.close(why, ByteArray(0)) }
             runCatching { end.shutdown() }
         }
         Unit
@@ -69,6 +69,7 @@ class Wire private constructor(private val end: Endpoint, private val connection
     companion object {
         const val PAIR = "alter/pair/1"
         const val TALK = "alter/1"
+        const val QUIT = 5L
         @Volatile private var ready = false
 
         @Synchronized

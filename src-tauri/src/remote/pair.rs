@@ -1,5 +1,5 @@
 use super::{link, lock, now, store, wire, Remote, Told};
-use iroh::endpoint::{Connection, SendStream};
+use iroh::endpoint::{Connection, ConnectionError, SendStream};
 use serde_json::{json, Value};
 use std::sync::atomic::Ordering;
 use std::sync::Arc;
@@ -261,6 +261,8 @@ impl Remote {
             self.save(|data| data.add(phone)).map_err(|_| "failed")
         }.await;
         if let Err(code) = talked {
+            let quit = matches!(conn.close_reason(), Some(ConnectionError::ApplicationClosed(closed)) if closed.error_code == link::QUIT);
+            let code = if quit { "quit" } else { code };
             self.fail(id, code);
             return end(&conn, &mut send, wire::refuse(code)).await;
         }

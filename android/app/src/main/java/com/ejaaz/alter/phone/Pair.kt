@@ -228,10 +228,10 @@ class PairScreen(app: Main) : Screen(app) {
     private fun failure(e: Stopped): Step = when (e.code) {
         "used" -> Step.Failed("This code was already used", "Show a new code on your Mac and scan that one.")
         "wrong_number" -> Step.Failed("The number was not right", "Show a new code on your Mac and try again. Type the number exactly as this phone shows it.")
-        "cancelled" -> Step.Failed("Cancelled on your Mac", "To try again, show a new code on your Mac.")
+        "cancelled" -> Step.Failed("Cancelled on your Mac", "On your Mac, set up the phone again and scan the new code.")
         "expired" -> Step.Failed("The time ran out", "Show a new code on your Mac and scan again.")
         "versions" -> Step.Failed("An update is needed", e.message.ifBlank { "This app and Alter on your Mac do not fit together. Update both, then try again." }, true)
-        "touch" -> Step.Start
+        "touch" -> Step.Failed("This phone was not added", "Click Show a new code on your Mac, then scan it.")
         "away" -> Step.Failed("Your Mac did not answer", "Check that the code is still on your Mac, and that both the Mac and this phone have internet.")
         else -> Step.Failed("This code does not work any more", "Show a new code on your Mac and scan that one.")
     }
@@ -243,6 +243,7 @@ class PairScreen(app: Main) : Screen(app) {
         val secret = withContext(Dispatchers.IO) { Wire.prepare(app); Wire.newKey() }
         val wire = withTimeoutOrNull(15_000) { withContext(Dispatchers.IO) { runCatching { Wire.open(app, code.relay, code.mac.hex(), secret, Wire.PAIR) }.getOrNull() } } ?: throw Stopped("away", "")
         var kept = false
+        var why = 0L
         try {
             suspend fun hear(limit: Long, silent: String): JSONObject {
                 val m = withTimeoutOrNull(limit) { withContext(Dispatchers.IO) { runCatching { wire.next() }.getOrNull() } } ?: throw Stopped(silent, "")
@@ -284,8 +285,11 @@ class PairScreen(app: Main) : Screen(app) {
                     wire.close()
                 }
             }
+        } catch (e: Exception) {
+            if (e is CancellationException || e is Stopped && e.code == "touch") why = Wire.QUIT
+            throw e
         } finally {
-            if (!kept) Link.scope.launch(Dispatchers.IO) { wire.close() }
+            if (!kept) Link.scope.launch(Dispatchers.IO) { wire.close(why) }
         }
     }
 }

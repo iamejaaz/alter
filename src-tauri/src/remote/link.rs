@@ -10,6 +10,7 @@ use tokio::time::timeout;
 
 pub const ENDED: VarInt = VarInt::from_u32(0);
 pub const REMOVED: VarInt = VarInt::from_u32(1);
+pub const QUIT: VarInt = VarInt::from_u32(5);
 const SILENT: VarInt = VarInt::from_u32(2);
 const REPLACED: VarInt = VarInt::from_u32(3);
 const BROKE: VarInt = VarInt::from_u32(4);

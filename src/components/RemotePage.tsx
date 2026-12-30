@@ -13,6 +13,7 @@ const FAILED: Record<string, string> = {
   expired: "The code ran out of time.",
   wrong_number: "The number did not match. No phone was added.",
   cancelled: "No phone was added.",
+  quit: "Cancelled on your phone. No phone was added.",
   tries: "Too many wrong tries from another device. No phone was added.",
   offline: "Your Mac could not reach the internet. Check that it is online.",
   lost: "The phone lost its connection. No phone was added.",
