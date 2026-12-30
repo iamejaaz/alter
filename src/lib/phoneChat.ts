@@ -12,7 +12,10 @@ const OTHER_LETTERS = /[\p{Script=Cyrillic}\p{Script=Greek}\p{Script=Armenian}\p
 const code = (letter: string) => `\\u{${letter.codePointAt(0)!.toString(16)}}`;
 const showOthers = (text: string) => text.replace(new RegExp(OTHER_LETTERS, "gu"), code);
 
-export const withoutLookalikes = (text: string) => text
+const ALIKE = /[\u0251\u0261\u0400-\u{10FFFF}]/gu;
+const showAlike = (text: string) => text.replace(ALIKE, letter => /[\u0251\u0261]/.test(letter) || /^[\p{L}\p{Nd}]$/u.test(letter) && /^[a-z0-9]$/i.test(letter.normalize("NFKC")) ? code(letter) : letter);
+
+export const withoutLookalikes = (text: string) => showAlike(text)
   .replace(/(:\/\/)([^\s/?#]+)/g, (_, start, host) => start + showOthers(host))
   .replace(/[\p{L}\p{M}\p{N}_]+/gu, word => /\p{Script=Latin}/u.test(word) ? showOthers(word) : word);
 

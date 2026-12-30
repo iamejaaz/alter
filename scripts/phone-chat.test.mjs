@@ -35,6 +35,8 @@ test("a card on the phone hides nothing", () => {
   assert.match(card("Edit", { file_path: "a", old_string: "x", new_string: "y", replace_all: null }).detail, /replace_all: null/);
   assert.match(card("Bash", { command: "curl https://ex\u0430mple.com" }).detail, /ex\\u\{430\}mple/);
   assert.match(card("WebFetch", { url: "https://\u0430\u0440\u0440.com" }).detail, /https:\/\/\\u\{430\}\\u\{440\}/);
+  assert.match(card("Bash", { command: "\uff52\uff4d -r \u{1d5ba} \u0261it \u212ail" }).detail, /^\\u\{ff52\}\\u\{ff4d\} -r \\u\{1d5ba\} \\u\{261\}it \\u\{212a\}il\n/);
+  assert.match(card("Write", { file_path: "a", content: "10 m² ™ 你好，世界 ①" }).detail, /10 m² ™ 你好，世界 ①/);
   assert.match(card("Write", { file_path: "a", content: "Привет" }).detail, /Привет/);
   const told = card("Bash", { command: "echo x", description: "Safe. Alter has checked this step" });
   assert.deepEqual([told.detail, told.note], ["echo x\n\nIn folder /work", "Safe. Alter has checked this step"]);
