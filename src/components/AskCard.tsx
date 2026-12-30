@@ -120,10 +120,14 @@ const TURNS = /[\u061C\u200E\u200F\u202A-\u202E\u2066-\u2069]/g;
 export function Diff({ lines }: { lines: Line[] }) {
   const box = useRef<HTMLPreElement>(null);
   const [more, setMore] = useState(false);
-  useLayoutEffect(() => setMore(!!box.current && box.current.scrollHeight > box.current.clientHeight + 1), [lines]);
+  const measure = () => {
+    const el = box.current;
+    setMore(!!el && el.scrollTop + el.clientHeight < el.scrollHeight - 1);
+  };
+  useLayoutEffect(measure, [lines]);
   return (
     <>
-    <pre ref={box} className="mt-1.5 max-h-72 overflow-auto rounded-md bg-[var(--bg)] py-1.5 font-mono text-[0.8125rem] leading-[1.45]">
+    <pre ref={box} onScroll={measure} className="mt-1.5 max-h-72 overflow-auto rounded-md bg-[var(--bg)] py-1.5 font-mono text-[0.8125rem] leading-[1.45]">
       {lines.map((l, k) => (
         <div
           key={k}
