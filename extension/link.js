@@ -22,6 +22,9 @@ function showLink({ state, code, error }) {
   at("link-text").textContent = error || text || "";
   at("code").hidden = !code;
   at("code").textContent = code || "";
+  const first = state === "unpaired";
+  at("terms").hidden = !first;
+  at("connect").textContent = first ? "Agree and connect" : "Connect";
   at("connect").hidden = ["connected", "waiting", "old"].includes(state);
   at("different").hidden = state !== "check";
   at("get").hidden = !["closed", "unpaired"].includes(state);

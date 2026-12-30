@@ -23,7 +23,7 @@ test("a page may only ask for its buttons and press one", async () => {
   assert.equal((await send({ type: "buttons" }, page({ origin: "null" }))).ok, false);
   assert.equal((await send({ type: "buttons" }, page({ id: "other" }))).ok, false);
   assert.equal(await context.permitted({ type: "panel-share" }, panel), true);
-  assert.equal(await context.permitted({ type: "update" }, { id, url: getURL("options.html#welcome") }), true);
+  assert.equal(await context.permitted({ type: "update" }, { id, url: getURL("options.html") }), true);
   assert.equal(await context.permitted({ type: "buttons" }, panel), false);
 });
 

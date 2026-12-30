@@ -18,12 +18,13 @@ button.text { padding: 0; border: 0; background: none; color: var(--txt); text-d
 #notice button.icon { width: 22px; height: 22px; }
 #notice button.icon svg { width: 14px; height: 14px; }
 
-#link { flex: 1; padding-top: 48px; text-align: center; }
+#link { flex: 1; overflow-y: auto; padding-block: 48px 16px; text-align: center; }
 #link h2 { margin: 0 0 6px; font-size: 15px; font-weight: 600; }
 #link p { margin: 0 auto; max-width: 320px; color: var(--txt-dim); }
 #link button { margin: 18px 4px 0; }
 #link #get { margin-top: 18px; }
-#get a { color: var(--txt); }
+#link #terms p { margin-top: 12px; color: var(--txt); text-align: left; }
+#get a, #terms a { color: var(--txt); }
 #code { margin: 18px auto 0; padding: 14px; max-width: 240px; border-radius: 8px; background: var(--input); font: 26px/1.2 ui-monospace, Menlo, Consolas, monospace; letter-spacing: .06em; }
 
 #chat { flex: 1; min-height: 0; overflow: hidden auto; padding-block: 8px 16px; outline-offset: -3px; }

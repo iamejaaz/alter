@@ -24,8 +24,9 @@
       #link p { margin: 0; color: var(--txt-dim); }
       #code { margin: 16px 0 4px; padding: 14px; border-radius: 8px; background: var(--input); text-align: center; font: 28px/1.2 ui-monospace, Menlo, Consolas, monospace; letter-spacing: .06em; }
       #connect, #different { margin-top: 14px; }
-      #link #get { margin-top: 14px; }
-      #get a { color: var(--txt); }
+      #link #get, #link #terms p { margin-top: 14px; }
+      #link #terms p { color: var(--txt); }
+      #get a, #terms a { color: var(--txt); }
       details { margin-top: 16px; }
       summary { cursor: pointer; color: var(--txt-dim); }
       details .row { margin-top: 10px; }
@@ -47,6 +48,10 @@
           <h2 id="link-title">Looking for Alter…</h2>
           <p id="link-text"></p>
           <div id="code" hidden></div>
+        </div>
+        <div id="terms" hidden>
+          <p>When you send a page or let a chat use a tab, Alter reads its address, its text, pictures of it and what is typed in its fields. When a chat needs it, also the network requests and console messages of that tab. This can include personal, payment or sign in information.</p>
+          <p>This goes with your messages to the Alter app on this computer, and from there to the AI provider and tools you chose. It is used only to answer you and to do what you ask. Nothing goes to the developer of Alter. <a href="https://github.com/iamejaaz/alter/blob/master/docs/extension-privacy.md" target="_blank" rel="noreferrer">Privacy policy</a></p>
         </div>
         <button type="button" id="connect" hidden>Connect</button>
         <button type="button" id="different" class="ghost" hidden>The codes are different</button>

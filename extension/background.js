@@ -73,7 +73,7 @@ async function endPair(same) {
 
 chrome.runtime.onInstalled.addListener(async ({ reason }) => {
   createMenus();
-  if (reason === "install" && !(await chrome.storage.local.get("token")).token) chrome.tabs.create({ url: chrome.runtime.getURL("options.html") + "#welcome" });
+  if (reason === "install" && !(await chrome.storage.local.get("token")).token) chrome.tabs.create({ url: chrome.runtime.getURL("options.html") });
 });
 chrome.runtime.onStartup.addListener(createMenus);
 

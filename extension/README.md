@@ -4,7 +4,7 @@ Open Alter beside any page and type what you want: "review this", "explain this"
 
 ## Connect
 
-In the Alter app, open **Settings → Browser extension → Set up** and follow the steps there. The extension opens a page that asks Alter to connect. Check that both show the same code, click **Allow** in Alter, then **Connect** on that page.
+In the Alter app, open **Settings → Browser extension → Set up** and follow the steps there. The extension opens a page that says what it reads and who gets it. Click **Agree and connect**. Check that both show the same code, click **Allow** in Alter, then **Connect** on that page.
 
 To work on the extension, open `chrome://extensions`, turn on **Developer mode**, click **Load unpacked** and choose this folder. Chrome 140 or newer is needed.
 

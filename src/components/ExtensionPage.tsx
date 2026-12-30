@@ -150,7 +150,7 @@ export default function ExtensionPage({ state }: { state: ExtensionState }) {
           >
             Click {strong("Show the folder")}. A small window opens on top of {name}, with a folder named {strong("Alter")}. Drag that folder onto the Extensions page and let go.
             <p className="mt-1.5">Is Alter already in the list on that page? Click {strong("Remove")} on it first.</p>
-            {shown && <p role="status" className="mt-1.5 text-[var(--txt)]">Waiting for {name}. When the folder is in, the next step comes by itself. If nothing happens, click the puzzle button at the top right of {name}, then Alter, then Connect.</p>}
+            {shown && <p role="status" className="mt-1.5 text-[var(--txt)]">Waiting for {name}. When the folder is in, a page of Alter opens there. Click {strong("Agree and connect")} on it, and the next step comes by itself. If no page opens, click the puzzle button at the top right of {name}, then Alter.</p>}
           </Step>
         )}
         {at === 4 && (

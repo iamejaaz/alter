@@ -9,6 +9,7 @@ async function link(type, more) {
   if (!LINK[now?.state]) return;
   showLink(now);
   $("by-hand").hidden = ["connected", "closed", "check", "old"].includes(now.state);
+  $("save").textContent = now.state === "unpaired" ? "Agree and save" : "Save";
   void showSettings();
   if (now.state === "waiting") watching = setTimeout(link, 1000, "pair-state");
   if (now.state === "closed" && (await chrome.storage.local.get("token")).token) watching = setTimeout(link, 2000, "pair-state");
@@ -95,7 +96,5 @@ chrome.storage.onChanged.addListener((changed) => {
   if (changed.token) void link("pair-state");
 });
 
-const first = location.hash === "#welcome";
-if (first) history.replaceState(null, "", location.pathname);
 void drawTabSites();
-void link(first ? "pair" : "pair-state");
+void link("pair-state");

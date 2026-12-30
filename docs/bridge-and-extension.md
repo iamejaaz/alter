@@ -49,7 +49,7 @@ It works in Brave, Chrome, Edge, Arc, Vivaldi, Opera and Chromium. [Watch the se
 1. In Alter, open **Settings → Browser extension**, pick your browser and click **Set up**. Alter shows one step at a time. First click **Open** and the name of your browser. Alter copies the extension to `browser-extension/Alter` in the app data folder and opens the browser. On a Mac the extensions page opens too. On Windows and Linux browsers do not let another app open it, so paste `chrome://extensions` in the address bar. Alter has already copied it.
 2. On the extensions page turn on Developer mode, and leave it on: browsers turn off an extension loaded from a folder when it is off. If an older Alter is listed, remove it first. Two copies would both answer the same chats.
 3. Click **Show the folder** in Alter and drag the folder named Alter onto the extensions page. Or click **Load unpacked** on that page and pick the folder.
-4. A page of the extension opens and shows a code. Alter shows the same code. Click **Allow** in Alter, then **Connect** on that page.
+4. A page of the extension opens and says what it reads and who gets it. Click **Agree and connect**. It sends nothing before that click. Then it shows a code, and Alter shows the same code. Click **Allow** in Alter, then **Connect** on that page.
 5. Click the Alter button in the browser toolbar. The panel opens beside the page.
 
 The setup page ticks each step when Alter sees that it is done, and names the browsers that are connected. It also says when two copies of the extension are connected in one browser, so you can remove one. **If this does not work** under a step says what to try.
@@ -62,7 +62,7 @@ If you work on the extension itself, load the `extension/` folder of your checko
 
 ### How connecting works
 
-The extension sends `POST /pair` with the name of the browser. Alter answers with an id and a 6 digit code, comes to the front and asks you. The page asks `POST /pair/status` every second and gets the token once, after you click **Allow**. The page keeps it only after you click **Connect** there, so another program on that port cannot connect itself. Allow only the code you see on the Alter page. Alter accepts a request only from the extension it ships: the copy carries a fixed `key`, which gives it the same id on every computer. It keeps one open at a time, drops it after 2 minutes, gives the token only to the extension and id that asked, and takes at most 6 requests in 5 minutes. After **Don’t allow** it asks nothing more for 5 minutes, unless you click **Set up** again. The code is in `src-tauri/src/extension.rs`.
+After **Agree and connect** the extension sends `POST /pair` with the name of the browser. Alter answers with an id and a 6 digit code, comes to the front and asks you. The page asks `POST /pair/status` every second and gets the token once, after you click **Allow**. The page keeps it only after you click **Connect** there, so another program on that port cannot connect itself. Allow only the code you see on the Alter page. Alter accepts a request only from the extension it ships: the copy carries a fixed `key`, which gives it the same id on every computer. It keeps one open at a time, drops it after 2 minutes, gives the token only to the extension and id that asked, and takes at most 6 requests in 5 minutes. After **Don’t allow** it asks nothing more for 5 minutes, unless you click **Set up** again. The code is in `src-tauri/src/extension.rs`.
 
 ### Updates
 
