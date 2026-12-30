@@ -36,13 +36,22 @@ fun View.side(right: Boolean) { layoutDirection = if (right) View.LAYOUT_DIRECTI
 object Blocks {
     private val fold = Regex("</?details[^>]*>", RegexOption.IGNORE_CASE)
     private val summary = Regex("<summary>(.*?)</summary>", RegexOption.IGNORE_CASE)
-    private val head = Regex("^ {0,3}(#{1,6})\\s+(.*?)\\s*#*$")
+    private val head = Regex("^ {0,3}(#{1,6})\\s+(.*)$", RegexOption.DOT_MATCHES_ALL)
     private val rule = Regex("^ {0,3}(?:(?:-\\s*){3,}|(?:\\*\\s*){3,}|(?:_\\s*){3,})$")
-    private val item = Regex("^(\\s*)([-*+]|\\d{1,9}[.)])\\s+(.*)$")
+    private val item = Regex("^(\\s*)([-*+]|\\d{1,9}[.)])\\s+(.*)$", RegexOption.DOT_MATCHES_ALL)
     private val quote = Regex("^ {0,3}> ?(.*)$")
-    private val fence = Regex("^(\\s*)(`{3,}|~{3,})\\s*([^`]*)$")
     private val cell = Regex("^:?-+:?$")
     private const val ROWS = 100
+    private const val LONG = 4000
+
+    private fun fence(line: String): Triple<String, String, String>? {
+        if ("```" !in line && "~~~" !in line) return null
+        val from = line.indexOfFirst { !it.isWhitespace() }
+        var to = from
+        while (to < line.length && line[to] == line[from]) to++
+        if (to - from < 3 || line[from] != '`' && line[from] != '~' || line.indexOf('`', to) >= 0) return null
+        return Triple(line.substring(0, from), line.substring(from, to), line.substring(to))
+    }
 
     private fun cells(line: String): List<String> {
         val out = ArrayList<String>()
@@ -89,8 +98,8 @@ object Blocks {
     private fun unfolded(lines: List<String>): List<String> {
         var code = false
         return lines.flatMap { line ->
-            if (fence.matches(line)) code = !code
-            if (code || !line.contains("<details", true) && !line.contains("</details", true) && !line.contains("<summary", true)) listOf(line)
+            if (fence(line) != null) code = !code
+            if (code || line.length > LONG || !line.contains("<details", true) && !line.contains("</details", true) && !line.contains("<summary", true)) listOf(line)
             else fold.replace(line, "").replace(summary, "\n\n**$1**\n\n").split('\n')
         }
     }
@@ -107,10 +116,10 @@ object Blocks {
         var i = 0
         while (i < lines.size) {
             val line = lines[i]
-            val open = if ("```" in line || "~~~" in line) fence.matchEntire(line) else null
+            val open = fence(line)
             if (open != null) {
                 flush()
-                val (space, mark, lang) = open.destructured
+                val (space, mark, lang) = open
                 val text = StringBuilder()
                 i++
                 while (i < lines.size) {
@@ -129,7 +138,7 @@ object Blocks {
                 i++
                 continue
             }
-            val short = line.length <= 4000
+            val short = line.length <= LONG
             val table = if (short && '|' in line && cells(line).size > 1) sides(lines.getOrNull(i + 1)) else null
             if (table != null) {
                 flush()
@@ -147,7 +156,7 @@ object Blocks {
             val li = if (short) item.matchEntire(line) else null
             val q = if (line.trimStart().startsWith('>')) quote.matchEntire(line) else null
             when {
-                h != null -> { flush(); out += Block.Head(h.groupValues[1].length, h.groupValues[2]) }
+                h != null -> { flush(); out += Block.Head(h.groupValues[1].length, h.groupValues[2].trimEnd().trimEnd('#').trimEnd()) }
                 short && rule.matches(line) -> { flush(); out += Block.Rule }
                 li != null -> {
                     flush()
