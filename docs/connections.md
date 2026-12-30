@@ -81,7 +81,7 @@ Choose **Claude Code → Use a Claude API key** to use API credits instead. This
 
 **Status:** Settings runs `claude auth status --json` and shows `Connected · <email>` for a saved, authenticated account or `Sign in required` when signed out.
 
-**Sign in:** the button runs `claude auth login --claudeai` in the background, opens the login URL in your browser, and waits up to 5 minutes. If the browser did not open, click **Open the sign in page**. **Cancel sign in** stops the wait, and in a chat the button is called **Cancel**. The sign in of a new connection goes on when you close Settings, and Alter adds the connection when it worked. For the shared profile, **Sign in from Terminal instead** opens Terminal on the same command.
+**Sign in:** the button runs `claude auth login --claudeai` in the background, opens the login URL in your browser, and waits up to 5 minutes. If the browser did not open, click **Open the sign in page**. **Cancel sign in** stops the wait, and in a chat the button is called **Cancel**. The sign in of a new connection goes on when you close Settings or open another page there, and Alter adds the connection when it worked. For the shared profile, **Sign in from Terminal instead** opens Terminal on the same command.
 
 **Models:** the composer offers the models that your installed Claude Code offers for this account, plus an effort level per chat. When Claude Code does not answer, it shows a short built in list. When Claude Code replaces a retired model with a newer one, the chat moves to the newer one and Alter says so.
 

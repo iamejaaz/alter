@@ -608,7 +608,7 @@ function MemoryText({ text, save }: { text: string; save: (typed: string) => boo
 }
 
 const leftForms = new Set<string>();
-let shownForm: ConnectionForm | null = null;
+let shownForm: (ConnectionForm & { inView: boolean }) | null = null;
 
 const nothingSetUp = (conns: Connection[]) => conns.length === 0 || (conns.length === 1 && conns[0].name === "Default" && !conns[0].apiKey &&
   conns[0].baseUrl === DEFAULT_SETTINGS.baseUrl);
@@ -1023,11 +1023,11 @@ export default function SettingsPanel({ connectorProblems, apps, onPluginsChange
   formNow.current = form;
   const connectLate = async (id: string) => {
     const left = formNow.current;
-    if (!closed.current || left?.id !== id || envChanged(left)) return;
+    if (left?.id !== id || envChanged(left)) return;
     const status = await checkLogin(isCodexUrl(left.baseUrl) ? "codex" : "claude", left.alterProfile || false, true);
     if (!status?.installed || status.signedIn !== true || leftForms.has(id)) return;
     const { alterProfile, claudeInChrome, baseUrl, model } = left;
-    if (shownForm?.isNew && shownForm.baseUrl === baseUrl && (shownForm.alterProfile || false) === (alterProfile || false)) return;
+    if (shownForm?.isNew && (shownForm.inView || shownForm.id !== id) && shownForm.baseUrl === baseUrl && (shownForm.alterProfile || false) === (alterProfile || false)) return;
     const conn: Connection = { id, alterProfile, claudeInChrome, name: left.name.trim() || model, baseUrl, apiKey: "", model };
     applyClosed((s) => {
       const saved = s.connections ?? [];
@@ -1049,12 +1049,15 @@ export default function SettingsPanel({ connectorProblems, apps, onPluginsChange
   };
   React.useLayoutEffect(() => {
     openApply.current = applySettings;
-    shownForm = form;
+    shownForm = form && { ...form, inView: tab === "connections" };
     return () => {
       openApply.current = null;
       shownForm = null;
     };
   });
+  useEffect(() => {
+    if (form?.isNew && conns.some(c => c.id === form.id)) setForm(null);
+  }, [conns, form]);
   const applyAlways: ApplySettings = (edit) => (closed.current ? applyClosed(edit) : applySettings(edit));
   useEffect(() => {
     if (plugins) void moveEarlierValues(() => latest.current, plugins, applySettings);
