@@ -20,13 +20,13 @@ interface Props {
   away: boolean;
   stopRef: MutableRefObject<(() => void) | null>;
   toggleRef: MutableRefObject<(() => void) | null>;
-  onFinishing: (finishing: boolean) => void;
+  onListening: (mic: "" | "recording" | "working") => void;
   words?: string;
   language?: string;
   focusMessage: () => void;
 }
 
-export default function MicButton({ onInterim, onText, onLeave, onLate, away, stopRef, toggleRef, onFinishing, words, language, focusMessage }: Props) {
+export default function MicButton({ onInterim, onText, onLeave, onLate, away, stopRef, toggleRef, onListening, words, language, focusMessage }: Props) {
   const [state, setState] = useState<State>("idle");
   const [devices, setDevices] = useState<MediaDeviceInfo[]>([]);
   const [deviceId, setDeviceId] = useState<string>(() => {
@@ -260,8 +260,8 @@ export default function MicButton({ onInterim, onText, onLeave, onLate, away, st
     stopRef.current = null;
   };
   useEffect(() => {
-    onFinishing(state === "working");
-    return () => onFinishing(false);
+    onListening(state === "recording" || state === "working" ? state : "");
+    return () => onListening("");
   }, [state]);
   useEffect(() => {
     if (state === "idle") return;

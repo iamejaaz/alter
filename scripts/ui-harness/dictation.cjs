@@ -107,7 +107,7 @@ const assert = require("node:assert/strict");
       await page.keyboard.press("Control+Shift+D");
       await button("Stop dictation").waitFor();
       assert.deepEqual(await page.evaluate(() => window.words), ["frappe bench", "Zoë"]);
-      await page.keyboard.press("Control+Shift+D");
+      await button("Send message").click();
       await button("Dictate").waitFor();
       assert.equal(await box.inputValue(), "spoken words");
       await page.keyboard.press("Control+k");

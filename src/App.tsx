@@ -1070,7 +1070,8 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     return !!micStopRef.current;
   };
   const [dictating, setDictating] = useState("");
-  const [finishing, setFinishing] = useState(false);
+  const [mic, setMic] = useState<"" | "recording" | "working">("");
+  const finishing = mic === "working";
   const finishingText = finishing ? "Finishing dictation" : "";
   const [farFromBottom, setFarFromBottom] = useState(false);
   const atBottomRef = useRef(true);
@@ -5313,7 +5314,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     showCommandError(null);
     c.run?.();
   };
-  const queueButton = activeStreaming && !readingFiles && (input.trim() || attachments.length > 0) && (
+  const queueButton = activeStreaming && !readingFiles && (input.trim() || attachments.length > 0 || mic) && (
     <RunningSend waiting={finishingText} answers={answersQuestion} canSend={canSendNow} queueFirst={settings.whileRunning === "queue"} onSend={later => { composerRef.current?.focus(); if (!finishDictation()) void send({ later }); }} />
   );
   const composerModel = missingConnection ? "Choose connection"
@@ -6883,7 +6884,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
                   key={draftKey}
                   stopRef={micStopRef}
                   toggleRef={micToggleRef}
-                  onFinishing={setFinishing}
+                  onListening={setMic}
                   words={settings.dictationWords}
                   language={settings.dictationLanguage}
                   focusMessage={() => composerRef.current?.focus()}
@@ -6914,7 +6915,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
                 ) : (
                   <button
                     onClick={() => { composerRef.current?.focus(); if (!finishDictation()) void send(); }}
-                    disabled={!!readingFiles || finishing || (!input.trim() && attachments.length === 0 && !dictating)}
+                    disabled={!!readingFiles || finishing || (!input.trim() && attachments.length === 0 && !mic)}
                     className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[var(--txt)] text-[var(--bg)] hover:opacity-80 disabled:opacity-25 transition-opacity ml-0.5"
                     title={finishingText || (activeId ? "Send" : `Send. Press ${IS_MAC ? "⌘Enter" : "Ctrl+Enter"} to send and stay here for the next task`)}
                     aria-label="Send message"
