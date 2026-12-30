@@ -360,7 +360,7 @@ object Store {
         polling?.cancel()
         polling = Link.scope.launch {
             while (Link.state == Link.State.UP) {
-                if (Main.now?.showsList() == true) load()
+                if (Main.now?.showsList() == true || Main.now?.showsChat() == true) load()
                 delay(5000)
             }
         }
@@ -393,7 +393,7 @@ object Store {
         changed()
     }
 
-    private fun seen(r: ChatRow) = if (r.unread && r.at <= (read[r.chat] ?: 0)) r.copy(unread = false) else r
+    private fun seen(r: ChatRow) = if (r.unread && (r.chat == talk?.chat || r.at <= (read[r.chat] ?: 0))) r.copy(unread = false) else r
 
     private suspend fun page(find: String, after: String): Pair<List<ChatRow>, String>? {
         val ok = Link.ask("chats", "find" to find, "after" to after).ok ?: return null

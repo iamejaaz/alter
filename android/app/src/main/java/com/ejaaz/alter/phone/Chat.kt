@@ -137,6 +137,7 @@ class ChatScreen(app: Main, val chat: String) : Screen(app) {
     private lateinit var title: TextView
     private lateinit var under: TextView
     private lateinit var strip: Strip
+    private lateinit var other: View
     private lateinit var list: ListView
     private lateinit var down: View
     private lateinit var blank: FrameLayout
@@ -180,6 +181,7 @@ class ChatScreen(app: Main, val chat: String) : Screen(app) {
             halt.at(48, 48, l = 4),
         ).apply { pad(6, 6, 16, 6); minimumHeight = dp(60) }
         strip = Strip(app, false)
+        other = needs("Another chat needs you") { others().singleOrNull()?.let { app.open(it.chat) } ?: app.home() }.at(l = 12, t = 2, r = 12, b = 6)
         list = ListView(app).apply {
             divider = null
             selector = shape(0, 0f)
@@ -209,7 +211,7 @@ class ChatScreen(app: Main, val chat: String) : Screen(app) {
         cards = Capped(app)
         composer()
         page = app.column(
-            head, strip,
+            head, strip, other,
             FrameLayout(app).apply {
                 addView(list, FILL, FILL)
                 addView(blank, FILL, FILL)
@@ -221,6 +223,19 @@ class ChatScreen(app: Main, val chat: String) : Screen(app) {
         page.isClickable = true
         page.silent()
         return page
+    }
+
+    private fun others() = if (Link.away) emptyList() else Store.rows.orEmpty().filter { it.state == "waiting" && it.chat != chat }
+
+    private fun needs(text: String, tap: () -> Unit) = app.row(
+        app.label(look, 16f, look.warn, true, text).apply { accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE }.at(0, WRAP, 1f),
+        app.label(look, 15f, look.link, true, "Open"),
+    ).apply {
+        minimumHeight = dp(52)
+        pad(18, 8, 18, 8)
+        press(look, 18, shape(look.panel, dp(18).toFloat(), look.line, dp(1)))
+        asButton()
+        setOnClickListener { tap() }
     }
 
     private fun composer() {
@@ -265,7 +280,9 @@ class ChatScreen(app: Main, val chat: String) : Screen(app) {
         composer.show(talk?.blocked.isNullOrEmpty() && !(card != null && (low || inCard)))
         halt.show(talk?.running == true && composer.visibility != View.VISIBLE)
         strip.show(strip.title.isNotEmpty() && !low)
-        under.text = strip.title.takeIf { low && it.isNotEmpty() } ?: Store.row(chat)?.project ?: ""
+        val needed = others().isNotEmpty()
+        other.show(needed && !low)
+        under.text = strip.title.takeIf { low && it.isNotEmpty() } ?: "Another chat needs you".takeIf { low && needed } ?: Store.row(chat)?.project ?: ""
         under.show(under.text.isNotEmpty())
     }
 
@@ -398,16 +415,7 @@ class ChatScreen(app: Main, val chat: String) : Screen(app) {
         cardFor = first
         later = wait
         cards.removeAllViews()
-        if (later) cards.addView(app.row(
-            app.label(look, 16f, look.warn, true, "Alter needs you").apply { accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE }.at(0, WRAP, 1f),
-            app.label(look, 15f, look.link, true, "Open"),
-        ).apply {
-            minimumHeight = dp(52)
-            pad(18, 8, 18, 8)
-            press(look, 18, shape(look.panel, dp(18).toFloat(), look.line, dp(1)))
-            asButton()
-            setOnClickListener { app.closeKeyboard() }
-        }.over(FILL, WRAP, l = 12, t = 6, r = 12, b = 4))
+        if (later) cards.addView(needs("Alter needs you") { app.closeKeyboard() }.over(FILL, WRAP, l = 12, t = 6, r = 12, b = 4))
         card = first?.takeIf { !later }?.let { Card(app, chat, it, t.answering.getOrPut(it) { Answering(it) }, t.asks.size - 1) }
         card?.let {
             app.closeKeyboard()

@@ -200,6 +200,7 @@ class Main : Activity() {
 
     fun isTop(s: Screen) = stack.lastOrNull() === s
     fun showsList() = stack.lastOrNull() is ChatsScreen
+    fun showsChat() = stack.lastOrNull() is ChatScreen
 
     fun changed() {
         stack.toList().forEach { it.changed() }
