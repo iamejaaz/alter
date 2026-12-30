@@ -12,10 +12,10 @@
     if (sign) sign.style.display = "none";
   };
   const build = () => {
-    for (const old of document.querySelectorAll("alter-acting")) old.style.display = "none";
+    for (const old of document.querySelectorAll("alter-acting")) old.remove();
     host = document.createElement("alter-acting");
     host.setAttribute("aria-hidden", "true");
-    host.style.cssText = "all:initial;position:fixed;inset:0;pointer-events:none;z-index:2147483647";
+    host.style.cssText = "all:initial!important;position:fixed!important;inset:0!important;display:block!important;pointer-events:none!important;z-index:2147483647!important";
     sign = document.createElement("div");
     sign.style.cssText = "position:absolute;inset:0;box-shadow:inset 0 0 0 2px rgba(120,120,120,.55)";
     const bar = document.createElement("div");
