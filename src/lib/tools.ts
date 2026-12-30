@@ -306,7 +306,7 @@ export function setSharedBrowser(on: boolean) {
   sharedBrowser = on;
 }
 
-const GIT = String.raw`\bgit\b(?:\s+(?:(?:-[cC]|--git-dir|--work-tree|--namespace)\s+(?:"[^"]*"|'[^']*'|[^-\s"']\S*)|-[\w-]+(?:=\S+)?))*\s+`;
+const GIT = String.raw`\bgit\b(?:\s+(?:(?:-[cC]|--git-dir|--work-tree|--namespace|--attr-source|--config-env)\s+(?:"[^"]*"|'[^']*'|[^-\s"'\\](?:\\.|[^\s\\])*)|-[\w-]+(?:=\S+)?))*\s+`;
 const ARG = String.raw`(?:"[^"]*"|'[^']*'|>&|[^;&|\n"'])`;
 const ARGS = ARG + "*";
 const alone = (value: string) => String.raw`(?:"(?:${value})"|'(?:${value})'|(?:${value}))`;
