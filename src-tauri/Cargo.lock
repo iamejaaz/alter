@@ -90,6 +90,7 @@ dependencies = [
  "iroh",
  "keyring",
  "libc",
+ "minisign-verify",
  "notify-rust",
  "objc2",
  "objc2-foundation",

@@ -1,5 +1,5 @@
 use super::{busy, status, AppHandle, AtomicBool, Duration, Mutex, Ordering};
-use tauri_plugin_updater::{Update, UpdaterExt};
+use tauri_plugin_updater::{Error, Update, UpdaterExt};
 use tokio::sync::Notify;
 
 static WAKE: Notify = Notify::const_new();
@@ -76,6 +76,16 @@ fn finished(app: &AppHandle, phase: &'static str, message: &str) {
     status(app, phase, message);
 }
 
+fn signed_file(signature: &str) -> Option<String> {
+    let text = String::from_utf8(crate::bridge::base64_decode(signature.trim())?).ok()?;
+    let signature = minisign_verify::Signature::decode(&text).ok()?;
+    signature.trusted_comment().split('\t').find_map(|field| field.strip_prefix("file:")).map(str::to_string)
+}
+
+fn made_for(file: &str, version: &str) -> bool {
+    file.starts_with(&format!("Alter_{version}_"))
+}
+
 async fn check(app: &AppHandle) -> tauri_plugin_updater::Result<()> {
     status(app, "checking", "Checking for a new version…");
     let builder = app.updater_builder().timeout(Duration::from_secs(30));
@@ -111,6 +121,10 @@ async fn check(app: &AppHandle) -> tauri_plugin_updater::Result<()> {
     );
     update.timeout = Some(Duration::from_secs(600));
     let bytes = update.download(|_, _| {}, || {}).await?;
+    let signed = signed_file(&update.signature).unwrap_or_default();
+    if !made_for(&signed, &update.version) {
+        return Err(Error::SignedVersionMismatch { signed, announced: update.version });
+    }
     let mut staged = STAGED.lock().unwrap_or_else(|e| e.into_inner());
     if wanted() {
         *staged = Some((update, bytes));
@@ -274,6 +288,18 @@ mod tests {
             crate::replace_storage_file(&path, value.as_bytes()).unwrap();
             assert_eq!(load(&path), expected);
         }
+    }
+
+    #[test]
+    fn an_update_must_be_signed_for_the_version_it_is_offered_as() {
+        for file in ["Alter_0.2.105_aarch64.app.tar.gz", "Alter_0.2.105_amd64.AppImage", "Alter_0.2.105_x64_en-US.msi", "Alter_0.2.105_x64-setup.exe"] {
+            assert!(made_for(file, "0.2.105"));
+            assert!(!made_for(file, "0.2.106") && !made_for(file, "0.2.10"));
+        }
+        assert!(!made_for("Alter.app.tar.gz", "0.2.105") && !made_for("", "0.2.105"));
+        let text = "untrusted comment: file:Alter_9.9.9_amd64.AppImage\nRUT+TLOyLXTNW+5fAG1CB+27u0Y06TvSOLasVNzu/8CfF/jXAeTEm1P66dFP5luaqDypuH38JnJaz9vwW7DiFbSbBfwx1YLCzAU=\ntrusted comment: timestamp:1798632870\tfile:Alter_0.2.100_amd64.AppImage\nET0JZpPg3nCTpKspfNGt+17+zDxdBcHmwvO3y5Rjf2KEs6ndpWUQ7dIU+cny0XCOSBS5J7sWN09rvoMZ/gi6BA==\n";
+        assert_eq!(signed_file(&crate::bridge::base64_encode(text.as_bytes())).as_deref(), Some("Alter_0.2.100_amd64.AppImage"));
+        assert_eq!(signed_file("not a signature"), None);
     }
 
     #[test]
