@@ -1736,6 +1736,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
   const commentsKey = "alter.draftComments";
   const choicesKey = "alter.draftChoices";
   const quotesKey = "alter.draftQuotes";
+  const editsKey = "alter.draftEdits";
   const draftSave = useRef<ReturnType<typeof setTimeout>>();
   const saveDrafts = () => {
     clearTimeout(draftSave.current);
@@ -1743,6 +1744,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     const comments: Record<string, Attachment[]> = {};
     const choices: Record<string, DraftChoice> = {};
     const quotes: Record<string, string> = {};
+    const edits: Record<string, Omit<Draft, "choice"> & { idx: number }> = {};
     const all = Object.entries<Draft & { editAt?: typeof editAt }>({ ...draftsRef.current, [draftKeyRef.current]: { ...liveDraftRef.current, choice: draftChoice.current } })
       .filter(([id]) => id.startsWith("new:") || convsRef.current.some(c => c.id === id) || storage.unreadChats().has(id));
     for (const [id, draft] of all) {
@@ -1752,11 +1754,13 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
       if (notes.length) comments[id] = notes;
       const quoted = (draft.editAt?.original ?? draft).quote;
       if (quoted) quotes[id] = quoted;
+      if (draft.editAt) edits[id] = { idx: draft.editAt.idx, input: draft.input, quote: draft.quote, attachments: draft.attachments.filter(a => a.kind !== "image" || a.stored).map(storedAttachment) };
       if (id.startsWith("new:") && draft.choice && hasContent(draft)) choices[id] = draft.choice;
     }
     try { localStorage.setItem(choicesKey, JSON.stringify(choices)); } catch {}
     try { localStorage.setItem(commentsKey, JSON.stringify(comments)); } catch {}
     try { localStorage.setItem(quotesKey, JSON.stringify(quotes)); } catch {}
+    try { localStorage.setItem(editsKey, JSON.stringify(edits)); } catch {}
     try { localStorage.setItem(draftsKey, JSON.stringify(saved)); } catch {}
     saveDraftFiles(all.map(([id, draft]) => [id, (draft.editAt?.original ?? draft).attachments]));
   };
@@ -1772,7 +1776,8 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
       const files = loadDraftFiles();
       const choices: Record<string, DraftChoice> = JSON.parse(localStorage.getItem(choicesKey) ?? "{}");
       const quotes: Record<string, string> = JSON.parse(localStorage.getItem(quotesKey) ?? "{}");
-      for (const id of new Set([...Object.keys(restored), ...Object.keys(comments), ...Object.keys(files), ...Object.keys(quotes)])) {
+      const edits: Record<string, Draft & { idx: number }> = JSON.parse(localStorage.getItem(editsKey) ?? "{}");
+      for (const id of new Set([...Object.keys(restored), ...Object.keys(comments), ...Object.keys(files), ...Object.keys(quotes), ...Object.keys(edits)])) {
         const text = typeof restored[id] === "string" ? restored[id] : "";
         const notes: Attachment[] = Array.isArray(comments[id]) ? comments[id].filter((a: Attachment) => typeof a?.comment === "string" && typeof a.text === "string") : [];
         const attachments = [...notes, ...files[id]?.files ?? []];
@@ -1784,19 +1789,21 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
           else setConvInfo(id, note);
         }
         const quote = typeof quotes[id] === "string" ? quotes[id] : null;
-        if (!text && !attachments.length && !quote) continue;
+        const edit = edits[id];
+        if (!text && !attachments.length && !quote && !edit) continue;
+        const original = { input: text, attachments, quote, choice: choices[id] };
+        const draft = edit && conversations.find(c => c.id === id)?.messages[edit.idx]?.role === "user"
+          ? { input: edit.input, attachments: edit.attachments, quote: edit.quote, editAt: { idx: edit.idx, original } } : original;
         if (id === draftKey) {
-          setInput(text);
-          setAttachments(attachments);
-          setQuote(quote);
+          restoreDraft(draft);
           savedChoice.current = choices[id];
-        } else draftsRef.current[id] = { input: text, attachments, quote, choice: choices[id] };
+        } else draftsRef.current[id] = draft;
       }
     } catch {}
     window.addEventListener("pagehide", saveDrafts);
     return () => window.removeEventListener("pagehide", saveDrafts);
   }, []);
-  useEffect(() => { queueDraftSave(); }, [inputRevision, attachments, quote, draftKey, conversations.length, settings.activeConnectionId, settings.model, settings.effort, draftSpeed]);
+  useEffect(() => { queueDraftSave(); }, [inputRevision, attachments, quote, editAt, draftKey, conversations.length, settings.activeConnectionId, settings.model, settings.effort, draftSpeed]);
   const setAside = () => {
     if (editAt) return { problem: "Send or cancel the edit first." };
     if (readingFiles) return { problem: "Wait until the attachments are read." };

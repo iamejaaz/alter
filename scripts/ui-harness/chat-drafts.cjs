@@ -83,6 +83,8 @@ const assert = require("node:assert/strict");
     await box.fill("Pending edit");
     await page.reload();
     await second.click();
+    assert.equal(await box.inputValue(), "Pending edit");
+    await button("Cancel").click();
     assert.equal(await box.inputValue(), "Second draft");
     await box.press("Enter");
     await button("Send message").waitFor();
