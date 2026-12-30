@@ -5751,7 +5751,10 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
           setDropping(true);
         }}
         onDragLeave={(e) => {
-          if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setDropping(false);
+          const area = e.currentTarget.getBoundingClientRect();
+          const inside = e.relatedTarget ? e.currentTarget.contains(e.relatedTarget as Node)
+            : e.clientX > area.left && e.clientX < area.right && e.clientY > area.top && e.clientY < area.bottom;
+          if (!inside) setDropping(false);
         }}
         onDrop={(e) => {
           const { files, folders } = splitFolders(e.dataTransfer.items);
