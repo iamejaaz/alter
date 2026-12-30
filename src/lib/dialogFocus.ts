@@ -11,8 +11,8 @@ export function useDialogFocus(box: RefObject<HTMLElement>, open: boolean, onClo
     const self = {};
     opened.push(self);
     const previous = document.activeElement;
-    const fields = () => [...(box.current?.querySelectorAll<HTMLElement>("button:not(:disabled), textarea, input:not(:disabled)") ?? [])];
-    (box.current?.querySelector<HTMLElement>("textarea, input:not(:disabled)") ?? fields()[0])?.focus();
+    const fields = () => [...(box.current?.querySelectorAll<HTMLElement>('button:not(:disabled), textarea, input:not(:disabled), [tabindex="0"]') ?? [])];
+    (box.current?.querySelector<HTMLElement>("textarea, input:not(:disabled)") ?? box.current?.querySelector<HTMLElement>("button:not(:disabled)"))?.focus();
     const onKey = (e: KeyboardEvent) => {
       if (opened[opened.length - 1] !== self) return;
       if (shortcutOf(e) || ((e.metaKey || e.ctrlKey) && ["n", "k", "p"].includes(e.key.toLowerCase()))) {
