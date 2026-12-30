@@ -1,5 +1,9 @@
 # Changelog: Alter browser extension
 
+## 0.2.111
+
+- **A tab you open yourself stays yours** when the page a chat works on tries to open a window at the same time.
+
 ## 0.2.105
 
 - **A file goes only to the site named on the card.** When the file field belongs to another site, the message says so.

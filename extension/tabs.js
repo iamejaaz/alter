@@ -346,8 +346,23 @@ chrome.tabs.onReplaced.addListener(async (now, was) => {
   forgetTab(was);
   void saveTabState();
 });
-async function claimTab(ctx, tab, sure) {
-  if (!sure && (await chrome.tabs.get(ctx.tab)).groupId !== tab.groupId) return;
+const fullUrl = (url) => (url && URL.canParse(url) ? new URL(url).href : "about:blank");
+const liveOpens = (ctx) => (ctx.opens || []).filter((one) => one.until > Date.now());
+async function openedByPage(ctx, tabId, opens) {
+  let url;
+  for (let i = 0; i < 25 && opens.length; i++) {
+    const tab = await chrome.tabs.get(tabId);
+    url = fullUrl(tab.pendingUrl || tab.url);
+    if (url !== "about:blank" || opens.every((one) => one.url === url)) break;
+    await new Promise((done) => setTimeout(done, 20));
+  }
+  const match = opens.find((one) => one.url === url && ctx.opens.includes(one));
+  if (match) ctx.opens = ctx.opens.filter((one) => one !== match);
+  return !!match;
+}
+async function claimTab(ctx, tab, grouped) {
+  if (!(await openedByPage(ctx, tab.id, liveOpens(ctx))) && !(grouped && (await chrome.tabs.get(ctx.tab)).groupId === tab.groupId)) return;
+  if (opened[tab.id] !== undefined) return;
   opened[tab.id] = ctx.chat;
   if (ctx.panel) given[tab.id] = { chat: ctx.chat, origin: null, by: "open" };
   ctx.notes.push(`The page opened a new tab, ${tab.id}. Use tab: ${tab.id} to work in it.`);
@@ -355,11 +370,8 @@ async function claimTab(ctx, tab, sure) {
 }
 chrome.tabs.onCreated.addListener((tab) => {
   for (const ctx of running.values()) {
-    const sure = ctx.opensUntil > Date.now();
-    if (!sure && !(ctx.since && tab.openerTabId != null && tab.groupId !== -1)) continue;
-    ctx.opensUntil = 0;
-    ctx.popups.push(claimTab(ctx, tab, sure).catch(() => {}));
-    if (sure) break;
+    const grouped = ctx.since && tab.openerTabId != null && tab.groupId !== -1;
+    if (grouped || liveOpens(ctx).length) ctx.popups.push(claimTab(ctx, tab, grouped).catch(() => {}));
   }
 });
 chrome.tabs.onUpdated.addListener((id, change) => {

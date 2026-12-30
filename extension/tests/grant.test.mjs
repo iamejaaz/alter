@@ -147,7 +147,11 @@ test("an address the user allowed for this call needs no second question", async
 test("a tab that the page opened asks before its first use", async (t) => {
   const { chrome, run, tool, given, ask } = await setup(t);
   const popup = chrome.addTab({ url: `${A}/popup` });
-  await run(`claimTab({ chat: "c", panel: true, notes: [] }, { id: ${popup.id} }, true)`);
+  const own = chrome.addTab({ url: `${A}/own` });
+  const claim = (tab) => run(`claimTab({ chat: "c", panel: true, notes: [], opens: [{ url: "${A}/popup", until: Date.now() + 2000 }] }, { id: ${tab.id} }, false)`);
+  await claim(own);
+  assert.equal(given()[own.id], undefined);
+  await claim(popup);
   assert.equal(given()[popup.id].origin, null);
   void tool("read_page", { tab: popup.id });
   assert.equal((await ask()).origin, A);

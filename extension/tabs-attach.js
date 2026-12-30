@@ -155,7 +155,7 @@ chrome.debugger.onEvent.addListener((src, method, params) => {
   } else if (method === "Target.detachedFromTarget") {
     for (const [id, frame] of subFrames.get(tabId) || []) if (frame.session === params.sessionId) subFrames.get(tabId).delete(id);
   } else if (method === "Page.windowOpen") {
-    for (const ctx of running.values()) if (ctx.tab === tabId) ctx.opensUntil = Date.now() + 2000;
+    for (const ctx of running.values()) if (ctx.tab === tabId) ctx.opens = [...liveOpens(ctx), { url: fullUrl(params.url), until: Date.now() + 2000 }].slice(-20);
   } else if (method === "Page.fileChooserOpened") {
     for (const ctx of running.values()) if (ctx.tab === tabId) ctx.chooser = { params, session: src.sessionId };
   } else if (method === "Input.dragIntercepted") {
