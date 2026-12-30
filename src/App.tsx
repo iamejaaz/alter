@@ -762,7 +762,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
   const tellPhone = (chat: string, kind: "ask" | "run") => {
     const conv = convsRef.current.find(c => c.id === chat);
     if (!conv || conv.muted || !onPhone(conv)) return;
-    const here = chat === activeIdRef.current && document.hasFocus() && Date.now() - touchedAt.current < 60_000;
+    const here = inView(chat) && Date.now() - touchedAt.current < 60_000;
     void invoke("phone_notice", { chat, kind, here }).catch(() => {});
   };
   const shownInPanel = (cid: string, ask?: ToolAsk) => !!panelRef.current?.watches(cid) && (!ask || panelRef.current.fits(cid, ask));
