@@ -130,7 +130,7 @@ const withNames = (input: Record<string, unknown>, names: ToolAsk["names"]) => O
 const STEP_NOTES: Record<string, string> = { clear: "Replaces the text that is there", submit: "Presses Enter after it" };
 function stepText(input: Record<string, unknown>, names: ToolAsk["names"], strict = false): string {
   const target = names?.[String(input.ref)]?.replace(/\s+/g, " ").replace(/^(?:textbox|searchbox) /, "field ");
-  const plain = Object.keys(input).filter(key => key === "ref" ? !!target : key === "tab" ? typeof input.tab === "number" : key in STEP_NOTES && typeof input[key] === "boolean");
+  const plain = Object.keys(input).filter(key => key === "ref" ? !!target : key === "tab" ? !strict && typeof input.tab === "number" : key in STEP_NOTES && typeof input[key] === "boolean");
   const notes = Object.keys(STEP_NOTES).filter(key => input[key] === true).map(key => STEP_NOTES[key]);
   return [target, fields(withNames(input, names), plain, strict), ...notes].filter(Boolean).join("\n");
 }
