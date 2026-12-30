@@ -49,7 +49,7 @@ class Strip(private val app: Main, private val more: Boolean) : LinearLayout(app
             state == Link.State.NO_INTERNET -> set("No internet on this phone", "Your chats come back as soon as you are online.", R.drawable.ic_alert)
             state == Link.State.AWAY -> set(
                 "Your Mac is not reachable",
-                "Last seen ${app.dayAndTime(Store.seen)}. Check that it is awake, online and that Alter is open." +
+                "Last seen ${app.dayAndTime(Store.seen)}. Check that it is awake and online, that Alter is open and that Remote control is on." +
                     if (System.currentTimeMillis() - Store.seen > 86_400_000L) " If you removed this phone on your Mac, open the settings here, disconnect it and scan a new code." else "", R.drawable.ic_mac, "Try again"
             ) { Link.retry() }
             state == Link.State.OLD -> set("An update is needed", Link.oldText.ifBlank { "This app and Alter on your Mac do not fit together. Update both." }, R.drawable.ic_alert, "Get the newest app") { browse(app, Update.PAGE) }
