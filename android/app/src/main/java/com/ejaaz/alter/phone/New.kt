@@ -13,6 +13,7 @@ class NewScreen(app: Main) : Screen(app) {
     private class Projects(val all: List<Pair<String, String>>, val blocked: String)
 
     private lateinit var page: LinearLayout
+    private lateinit var head: View
     private lateinit var strip: Strip
     private lateinit var place: TextView
     private lateinit var choose: View
@@ -47,11 +48,12 @@ class NewScreen(app: Main) : Screen(app) {
         composer.stop.show(false)
         composer.mode.text = MODES["ask"]!!.first
         composer.mode.contentDescription = "Mode: ${composer.mode.text}. What does this mean?"
+        head = app.row(
+            app.iconButton(look, R.drawable.ic_back, "Back to chats") { app.pop() }.at(48, 48, r = 4),
+            app.label(look, 17f, medium = true, content = "New chat").one().apply { heading() }.at(0, WRAP, 1f),
+        ).apply { pad(6, 6, 16, 6); minimumHeight = dp(60) }
         page = app.column(
-            app.row(
-                app.iconButton(look, R.drawable.ic_back, "Back to chats") { app.pop() }.at(48, 48, r = 4),
-                app.label(look, 17f, medium = true, content = "New chat").one().apply { heading() }.at(0, WRAP, 1f),
-            ).apply { pad(6, 6, 16, 6); minimumHeight = dp(60) },
+            head,
             ScrollView(app).apply { addView(app.column(strip, choose.at(l = 16, r = 16, t = 4, b = 16))) }.at(h = 0, weight = 1f),
             note, composer,
         )
@@ -63,7 +65,11 @@ class NewScreen(app: Main) : Screen(app) {
     override fun edge(e: Edge) {
         page.setPadding(e.left, e.top, e.right, maxOf(e.bottom, e.keyboard))
         val room = app.resources.displayMetrics.heightPixels - e.top - maxOf(e.bottom, e.keyboard)
-        composer.field.maxLines = if (room < app.dp(420)) 3 else 10
+        val low = room < app.dp(420)
+        val typing = e.keyboard > e.bottom
+        composer.low = low && typing
+        composer.field.maxLines = if (composer.low) 2 else if (low) 3 else 10
+        head.show(!(typing && room < app.dp(230)))
     }
 
     override fun shown() {

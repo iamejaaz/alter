@@ -101,12 +101,24 @@ class Composer(app: Main, start: String, hint: String, typed: (String) -> Unit, 
     val stop: View = round(R.drawable.ic_stop, "Stop", look.bubble, look.text, stopped)
     val send: View = round(R.drawable.ic_send, "Send", look.text, look.ground, sent).apply { guarded() }
 
+    private val about = app.row(mode.at(WRAP, WRAP)).at(0, WRAP, 1f)
+    private val foot = app.row(about, stop.at(48, 48), send.at(48, 48, l = 4))
+    private val box = app.column(field, foot)
+    var low = true
+        set(value) {
+            if (field == value) return
+            field = value
+            pad(12, if (value) 2 else 6, 12, if (value) 4 else 10)
+            box.orientation = if (value) HORIZONTAL else VERTICAL
+            this.field.at(if (value) 0 else FILL, WRAP, if (value) 1f else 0f)
+            this.field.pad(18, if (value) 10 else 14, 18, 4)
+            foot.at(if (value) WRAP else FILL).pad(6, 0, 6, if (value) 2 else 6)
+            about.show(!value)
+        }
+
     init {
-        pad(12, 6, 12, 10)
-        addView(app.column(
-            field,
-            app.row(app.row(mode.at(WRAP, WRAP)).at(0, WRAP, 1f), stop.at(48, 48), send.at(48, 48, l = 4)).apply { pad(6, 0, 6, 6) },
-        ).apply { background = shape(look.box, dp(26).toFloat(), look.line, dp(1)); setOnClickListener { field.requestFocus() } }.at())
+        low = false
+        addView(box.apply { background = shape(look.box, dp(26).toFloat(), look.line, dp(1)); setOnClickListener { field.requestFocus() } }.at())
     }
 
     private fun round(id: Int, name: String, back: Int, color: Int, tap: () -> Unit) = FrameLayout(context).apply {
@@ -244,6 +256,7 @@ class ChatScreen(app: Main, val chat: String) : Screen(app) {
         val inCard = card != null && typing && !field.hasFocus()
         cards.most = (room * if (low || inCard) .8f else .62f).toInt()
         field.maxLines = if (low) 2 else 6
+        composer.low = low && typing
         head.show(!(typing && room < app.dp(230)))
         composer.show(talk?.blocked.isNullOrEmpty() && !(card != null && (low || inCard)))
         strip.show(strip.visibility == View.VISIBLE && !low)
