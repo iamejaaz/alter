@@ -32,6 +32,7 @@ const assert = require("node:assert/strict");
           if (${["codex", "connector"].includes(scenario)}) {
             const config = JSON.parse(localStorage.getItem("alter.settings"));
             config.connections.push({ id:"cx",baseUrl:"codex://local",name:"Codex",model:"codex",apiKey:"" });
+            config.connectors = [{ id:"docs",name:"docs",kind:"command",command:"missing",enabled:true }];
             localStorage.setItem("alter.settings", JSON.stringify(config));
             Object.assign(window.__HARNESS_CHATS__[1], { connectionId:"cx",model:"codex" });
           }
@@ -64,6 +65,8 @@ const assert = require("node:assert/strict");
           await card.getByRole("button", { name: button, exact: true }).click();
           await card.waitFor({ state: "detached" });
         }
+        await emit({ method: "mcpServer/startupStatus/updated", params: { name: "docs", status: "failed" } });
+        await page.getByText("docs did not connect, so chats run without its tools. Check Settings, Connectors.").waitFor();
         await emit({ type: "alter_declined", server: "docs" });
         await page.getByText("Declined a question from docs that Alter can't show").first().waitFor();
         const answer = (id, action, persist) => ({ id, result: { action, content: null, _meta: persist ? { persist } : null } });

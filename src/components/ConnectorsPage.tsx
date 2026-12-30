@@ -40,7 +40,7 @@ const PRESETS: { name: string; c: Omit<Connector, "id" | "enabled"> }[] = [
 
 function Problem({ status, app }: { status?: string; app?: boolean }) {
   if (!status) return null;
-  return <span className="mt-0.5 block text-xs text-[var(--danger)]">{status === "needs-auth" ? !app ? "Needs a sign-in that Alter cannot do for this address. If the server accepts a token, add it under Headers. Or add the server with claude mcp in Terminal and sign in there." : "Needs sign-in. Claude Code could not use it in the last chat." : "Did not connect in the last Claude Code chat. Check the command or URL."}</span>;
+  return <span className="mt-0.5 block text-xs text-[var(--danger)]">{status === "needs-auth" ? !app ? "Needs a sign-in that Alter cannot do for this address. If the server accepts a token, add it under Headers. Or add the server with claude mcp in Terminal and sign in there." : "Needs sign-in. Claude Code could not use it in the last chat." : "Did not connect in the last chat that uses it. Check the command or URL."}</span>;
 }
 
 function AppRow({ app, connector, logins, apps, problem, onToggle, onEdit }: {

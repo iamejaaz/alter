@@ -1115,7 +1115,8 @@ export async function codexChat(
   onMessage?: (id: string, questions: { title?: string; options?: string[] }[]) => void,
   onCommandsStopped?: (commands: string[]) => void,
   onUntrusted?: () => void,
-  away = false
+  away = false,
+  onServers?: (servers: { name: string; status: string }[]) => void
 ): Promise<{ content: string; interrupted: boolean; threadId: string | null; tokens: number | null; capacity?: number; at?: string; pictures: string[] }> {
   let at: string | undefined;
   let streamed = "";
@@ -1338,6 +1339,9 @@ export async function codexChat(
         case "thread/goal/cleared":
           blocked = undefined;
           onGoal?.(undefined);
+          return;
+        case "mcpServer/startupStatus/updated":
+          onServers?.([{ name: String(p.name), status: p.status === "ready" ? "connected" : String(p.status) }]);
           return;
         case "model/rerouted":
           onModelSwitch?.(String(p.fromModel), String(p.toModel));

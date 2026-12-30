@@ -3208,7 +3208,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
             },
             commands => setConvInfo(convId!, `Stopped when this turn ended: ${commands.join(", ")}`),
             () => { if (workDir) setUntrustedFolders(list => [...new Set([...list, `codex:${workDir}`])]); },
-            !!userMsg.req || opts?.resumed?.source === "automatic"
+            !!userMsg.req || opts?.resumed?.source === "automatic", recordServers
           );
           const reply: Message = { ...assistantMessage(restoredText(r.content)), localReply: "codex", pictures: r.pictures.length ? r.pictures : undefined, stopped: r.interrupted || halted() || undefined,
             sessionPoint: pointAt(r.threadId, r.at), localUsage: localUsage(r.threadId, settings.model, r.tokens, r.capacity) };

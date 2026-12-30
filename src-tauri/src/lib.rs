@@ -3149,7 +3149,7 @@ async fn run_codex<R: tauri::Runtime>(
                 }
                 continue;
             }
-            if (method.starts_with("mcpServer/") && v.get("id").is_none()) || (method.starts_with("account/") && method != "account/rateLimits/updated") {
+            if (method.starts_with("mcpServer/") && method != "mcpServer/startupStatus/updated" && v.get("id").is_none()) || (method.starts_with("account/") && method != "account/rateLimits/updated") {
                 continue;
             }
             if method == "mcpServer/elicitation/request" && (v["params"]["mode"] != "form" || v["params"]["_meta"]["codex_approval_kind"] != "mcp_tool_call") {
