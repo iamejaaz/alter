@@ -2753,8 +2753,10 @@ async fn run_codex<R: tauri::Runtime>(
     if keeps_folder && limits.is_none() {
         let Some(trusted) = trust_answer(&app, &dir, CODEX_FILES, unattended || away || auto_reply, &stop).await else { return Ok(true) };
         if !trusted {
-            overrides.extend(["-c".into(), codex_untrusted(std::path::Path::new(&dir))]);
+            overrides.extend(["-c".into(), codex_trust(std::path::Path::new(&dir), "untrusted")]);
             on_chunk.send(serde_json::json!({ "type": "alter_untrusted" }).to_string());
+        } else if !auto_reply && folder_runs_code(std::path::Path::new(&dir), CODEX_FILES) {
+            overrides.extend(["-c".into(), codex_trust(std::path::Path::new(&dir), "trusted")]);
         }
     }
     let alter_profile = alter_profile.unwrap_or_default();
@@ -4081,14 +4083,14 @@ fn main_checkout(cwd: &std::path::Path) -> Option<std::path::PathBuf> {
     git_folder(cwd)?.ancestors().find(|a| a.file_name().is_some_and(|n| n == ".git")).and_then(|a| a.parent()).map(|p| p.to_path_buf())
 }
 
-fn codex_untrusted(cwd: &std::path::Path) -> String {
+fn codex_trust(cwd: &std::path::Path, level: &str) -> String {
     let real = cwd.canonicalize().unwrap_or_else(|_| cwd.to_path_buf());
     let main = main_checkout(cwd);
     let mut folders: Vec<String> = cwd.ancestors().chain(real.ancestors()).chain(main.iter().flat_map(|dir| dir.ancestors())).map(panel_limits::plain)
         .flat_map(|dir| if cfg!(windows) { vec![dir.to_lowercase(), dir] } else { vec![dir] }).collect();
     folders.sort();
     folders.dedup();
-    let entries: Vec<String> = folders.iter().map(|dir| format!("{}={{trust_level=\"untrusted\"}}", serde_json::json!(dir))).collect();
+    let entries: Vec<String> = folders.iter().map(|dir| format!("{}={{trust_level=\"{level}\"}}", serde_json::json!(dir))).collect();
     format!("projects={{{}}}", entries.join(","))
 }
 
