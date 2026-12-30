@@ -46,12 +46,16 @@ fn git(dir: &Path, args: &[&str]) -> Result<String, String> {
     if out.status.success() {
         Ok(String::from_utf8_lossy(&out.stdout).trim().to_string())
     } else {
-        let err = String::from_utf8_lossy(&out.stderr);
-        if ["could not read Username", "Authentication failed", "Repository not found", "Permission denied"].iter().any(|sign| err.contains(sign)) {
-            return Err("Git could not open this repository. Check the link. If the repository is private, sign in to Git on this computer first.".into());
-        }
-        Err(err.lines().last().unwrap_or("git failed").trim().to_string())
+        Err(reason(&String::from_utf8_lossy(&out.stderr)))
     }
+}
+
+fn reason(err: &str) -> String {
+    if ["could not read Username", "Authentication failed", "Repository not found", "Permission denied", "Host key verification failed"].iter().any(|sign| err.contains(sign)) {
+        return "Git could not open this repository. Check the link. If the repository is private, sign in to Git on this computer first.".into();
+    }
+    let last = |signs: &[&str]| err.lines().rev().find(|line| signs.iter().any(|sign| line.starts_with(sign)));
+    last(&["ssh:"]).or_else(|| last(&["fatal:", "ERROR:"])).or_else(|| err.lines().last()).unwrap_or("git failed").trim().to_string()
 }
 
 fn folder_name(source: &str) -> Result<String, String> {
