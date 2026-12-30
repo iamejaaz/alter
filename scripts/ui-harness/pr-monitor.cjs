@@ -53,6 +53,7 @@ const assert = require("node:assert/strict");
           if (cmd === "notify") (window.notes ??= []).push(args.title + ": " + args.body);
           if(cmd === "pr_meta") {
             window.polls = (window.polls ?? 0) + 1;
+            if (window.blind) return args.refs.map(key => ({ key, error: "Sign in to the GitHub CLI to see details here." }));
             return args.refs.map(key => ({
               key, number: 17, repo: "sample/app", branch: "test", headSha: "same",
               state: location.search === "?merged" ? "MERGED" : "OPEN", ci: window.ci ?? "passing", conflicts: !!window.conflict, ciPassed: 1, ciTotal: 1, additions: 124, deletions: 62, threads: 2, events: window.checks
@@ -162,7 +163,13 @@ const assert = require("node:assert/strict");
     await polls(4);
     assert.deepEqual(await page.evaluate(() => window.notes), ["Weekly report draft: All checks pass on sample/app#17."]);
     assert.equal(await page.evaluate(() => window.__HARNESS_FOLLOW_UP__.runs.length), 0);
+    await page.evaluate(() => { window.blind = true; });
+    await polls(14);
+    assert.deepEqual(await page.evaluate(() => window.notes.slice(1)), ["Weekly report draft: Auto-fix cannot check sample/app#17. Sign in to the GitHub CLI to see details here."]);
     await chat("Weekly report draft");
+    await panel.getByText(/^Not up to date/).waitFor();
+    await page.evaluate(() => { window.blind = false; });
+    await panel.getByText(/^Not up to date/).waitFor({ state: "detached" });
     await page.evaluate(() => { window.conflict = true; });
     await panel.getByText("Conflicts", { exact: true }).waitFor();
     if (!await autoFix.isVisible()) await panel.getByTitle("1/1 checks passed").click();

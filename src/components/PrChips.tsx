@@ -38,7 +38,10 @@ interface Watch {
   waiting?: boolean;
 }
 
+type Row = PrMeta | { key: string; error: string };
+
 const MAX_PASSES = 3;
+const BLIND_AFTER = 10;
 const POLL = 45000;
 
 const MERGE_LABEL: Record<string, string> = { squash: "Squash and merge", merge: "Merge", rebase: "Rebase and merge" };
@@ -78,8 +81,10 @@ export function usePrMonitor(
   dismiss: (key: string) => void,
   passed: (id: string, pr: PrMeta) => void,
   stopped: (id: string, key: string, passes: number) => void,
+  blind: (id: string, key: string, problem: string) => void,
 ) {
   const [metas, setMetas] = useState<PrMeta[]>([]);
+  const [problems, setProblems] = useState<Record<string, string>>({});
   const [watch, setWatch] = useState<Record<string, Watch>>(loadWatch);
   const ref = useRef(watch);
   const setFlag = (key: string, patch: Watch) => {
@@ -100,10 +105,11 @@ export function usePrMonitor(
     if (matches.length === 1) owners.set(key, matches[0].id);
     else if (!w.chatId && matches.length === 0 && chatId && keys.includes(key)) owners.set(key, chatId);
   }
-  const callbacks = useRef({ enqueue, dismiss, passed, stopped, owners, keys });
-  callbacks.current = { enqueue, dismiss, passed, stopped, owners, keys };
+  const callbacks = useRef({ enqueue, dismiss, passed, stopped, blind, owners, keys });
+  callbacks.current = { enqueue, dismiss, passed, stopped, blind, owners, keys };
   const green = useRef(new Map<string, string>());
   const states = useRef(new Map<string, string>());
+  const missed = useRef(new Map<string, number>());
   const refs = [...new Set([...owners.keys(), ...keys])];
   useEffect(() => {
     let live = true;
@@ -114,14 +120,26 @@ export function usePrMonitor(
       if (!document.hidden) seen = Date.now();
       for (let i = 0; live && i < list.length; i += 12) {
         const batch = list.slice(i, i + 12);
-        const rows = await invoke<PrMeta[]>("pr_meta", { refs: batch }).catch(() => null);
-        if (!live || !rows) continue;
+        const found = await invoke<Row[]>("pr_meta", { refs: batch }).catch(() => null);
+        if (!live || !found) continue;
+        const rows = found.filter((p): p is PrMeta => !("error" in p));
+        const failed = found.filter((p): p is Exclude<Row, PrMeta> => "error" in p);
+        setProblems(old => failed.length || batch.some(key => old[key])
+          ? { ...Object.fromEntries(Object.entries(old).filter(([key]) => !batch.includes(key))), ...Object.fromEntries(failed.map(p => [p.key, p.error])) } : old);
+        for (const { key, error } of failed) {
+          const owner = callbacks.current.owners.get(key);
+          if (!owner || !navigator.onLine) continue;
+          const count = (missed.current.get(key) ?? 0) + 1;
+          missed.current.set(key, count);
+          if (count === BLIND_AFTER) callbacks.current.blind(owner, key, error);
+        }
         setMetas(old => {
           const byKey = new Map([...old, ...rows].map(p => [p.key, p]));
           return refs.flatMap(key => byKey.get(key) ?? []);
         });
         for (const p of rows) {
           states.current.set(p.key, p.state);
+          missed.current.delete(p.key);
           const w = ref.current[p.key];
           if (!w) continue;
           const current = callbacks.current;
@@ -166,7 +184,7 @@ export function usePrMonitor(
       document.removeEventListener("visibilitychange", shown);
     };
   }, [refs.join(","), [...owners.keys()].join(",")]);
-  return { metas, watch, setFlag, chatId, owners };
+  return { metas, problems, watch, setFlag, chatId, owners };
 }
 
 export function useBranchPr(cwd: string | null, chat: string | null, working: boolean) {
@@ -204,7 +222,7 @@ export default function PrChips({
   onFixComments: (pr: PrMeta, display: string) => void;
   monitor: ReturnType<typeof usePrMonitor>;
 }) {
-  const { metas, watch, setFlag, chatId } = monitor;
+  const { metas, problems, watch, setFlag, chatId } = monitor;
   const [expanded, setExpanded] = useState(false);
   const [open, setOpen] = useState<string | null>(null);
   const [mergeErr, setMergeErr] = useState<Record<string, string>>({});
@@ -241,6 +259,7 @@ export default function PrChips({
     <WorkSection label="Pull requests" count={keys.length} divided>
       {visible.map((key) => {
         const p = byKey.get(key);
+        const problem = problems[key] && <p className="mt-1 text-xs text-[var(--warn)]">{p ? "Not up to date. " : ""}{problems[key]}</p>;
         const branch = key === branchKey && <span className="text-xs text-[var(--txt-dim)]">This branch</span>;
         const hide = chatId && (
           <button
@@ -253,10 +272,19 @@ export default function PrChips({
           </button>
         );
         if (!p) return (
-          <div key={key} className="flex items-center gap-1 p-2">
+          <div key={key} className="p-2">
+          <div className="flex items-center gap-1">
             {branch}
             <button className="min-w-0 flex-1 truncate text-left text-[length:var(--type-ui)] leading-5" onClick={() => void invoke("open_external", { url: `https://github.com/${key.replace("#", "/pull/")}` }).catch(() => {})}>{key}</button>
             {hide}
+          </div>
+          {problem}
+          {watch[key]?.autoFix && monitor.owners.has(key) && (
+            <p className="mt-1 flex gap-2 text-[var(--txt-dim)]">
+              Auto-fix on
+              <button className="text-[var(--txt)] underline" onClick={() => setFlag(key, { autoFix: false })}>Turn off</button>
+            </p>
+          )}
           </div>
         );
         const w = watch[p.key] ?? {};
@@ -310,6 +338,7 @@ export default function PrChips({
                 </>
               )}
             </div>
+            {!done && problem}
             {!done && open !== p.key && (stopped || modes) && (
               <p className="mt-1 flex flex-wrap gap-x-2 text-[var(--txt-dim)]">
                 {stopped && <span className="text-[var(--warn)]">Auto-fix stopped</span>}

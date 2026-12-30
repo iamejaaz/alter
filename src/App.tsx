@@ -1990,6 +1990,9 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     updateConversation(cid, c => ({ ...c, unread: true }));
     const chat = convsRef.current.find(c => c.id === cid);
     if (!chat?.muted) void notify(chat?.title || "Alter", `Auto-fix stopped on ${key} after ${passes} passes. Open the chat to see what is left.`, cid);
+  }, (cid, key, problem) => {
+    const chat = convsRef.current.find(c => c.id === cid);
+    if (!inView(cid) && !chat?.muted) void notify(chat?.title || "Alter", `Auto-fix cannot check ${key}. ${problem}`, cid);
   });
   const watchedChats = new Set(prMonitor.owners.values());
   const watchedRef = useRef(watchedChats);

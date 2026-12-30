@@ -1952,7 +1952,7 @@ async fn link_preview(repo: String, number: String, pull: bool) -> Result<serde_
 
 // Metadata for the PR chips above the composer: one `gh pr view` per ref
 // ("owner/repo#123"), with the check rollup folded into a single word. A ref that
-// gh can't read (deleted, no access, gh missing) is dropped, not reported.
+// gh can't read (deleted, no access, gh missing) comes back with the reason only.
 #[tauri::command]
 async fn pr_meta(refs: Vec<String>) -> Vec<serde_json::Value> {
     use std::process::Command;
@@ -1963,7 +1963,11 @@ async fn pr_meta(refs: Vec<String>) -> Vec<serde_json::Value> {
         .take(12)
         .filter_map(|r| {
             let (repo, num) = r.split_once('#')?;
-            let v = gh_view("pr", repo, num, "number,title,headRefName,headRefOid,additions,deletions,state,isDraft,url,statusCheckRollup,reviewDecision", bridge::CLI_SECS).ok()?;
+            let v = gh_view("pr", repo, num, "number,title,headRefName,headRefOid,additions,deletions,state,isDraft,url,statusCheckRollup,reviewDecision", bridge::CLI_SECS);
+            let v = match v {
+                Ok(v) => v,
+                Err(error) => return Some(serde_json::json!({ "key": r, "error": error })),
+            };
             let (pass, fail, pend, mut events) = check_events(&v);
             let mut threads = 0;
             let mut feedback_ok = false;
