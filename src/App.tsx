@@ -2276,6 +2276,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
       effort: usualEffort(agent.connection.baseUrl) } : fresh ? { ...own, effort: usualEffort(own.baseUrl) } : own;
     const attached = opts?.reattach && convsRef.current.find(c => c.id === opts.targetConvId);
     const side = !!(opts?.seed ?? convsRef.current.find(c => c.id === (opts?.targetConvId ?? (opts?.forceNew ? undefined : activeId))))?.side;
+    const ownMode = selected.mode ?? "auto";
     const ownRun = attached && attached.activeRun;
     const current = ownRun ? { ...selected, mode: ownRun.mode } : side && selected.mode !== "chat" ? { ...selected, mode: selected.mode === "ask" && !isLocalAgentUrl(selected.baseUrl) ? "chat" as const : "plan" as const } : opts?.onPeerReply ? { ...selected, mode: "chat" as const }
       : routine ? { ...selected, mode: routine.mode ?? "ask" as const }
@@ -3492,6 +3493,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
             refused = true;
             return false;
           }
+          if (side && ownMode === "auto") return true;
           const folder = chatFolder();
           let site: Partial<ToolAsk> = {};
           if (panel) {
@@ -3501,6 +3503,10 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
             site = { site: ask.site, target: ask.target, names: ask.names, places: ask.places };
           }
           if (["read_file", "list_dir", "list_tree", "search_files"].includes(tool) && await staysInside(input, folder)) return true;
+          if (side) {
+            refused = true;
+            return false;
+          }
           if (liveMode() === "edits" && await editsInside({ tool, input }, folder) && liveMode() === "edits") return true;
           return localAsk(convId!, tool, input, description, async (asked) => {
             const ask = panel ? { ...asked, ...site } : await withSite(convId!, asked, folder);
@@ -3600,7 +3606,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
             const work = started.get(tc) ?? executeTool(tc.function.name, args, liveMode(), approveHere, undefined, askFirst);
             output = await (["web_search", "fetch_url", "browser_open", "browser_read", "browser_click", "browser_type", "search_files", "list_tree"].includes(tc.function.name) ? Promise.race([work, stopped]) : work);
           }
-          if (refused) output = "No one is here to approve this. Do not retry it. Continue with the rest and report it.";
+          if (refused) output = side ? "A side question can only read inside the folder of its chat. Answer from what you know." : "No one is here to approve this. Do not retry it. Continue with the rest and report it.";
           refused = false;
           output = clipText(output, 30_000);
           if (["edit_file", "write_file"].includes(tc.function.name) && !/^(Error:|User denied)/.test(output)) {

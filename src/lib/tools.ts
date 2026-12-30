@@ -485,7 +485,7 @@ export async function executeTool(
     if (refused) return `Error: ${refused}`;
     const ok = mode !== "ask" || args.action === "help" || await ask(`mcp__tabs__${args.action}`, (args.input ?? {}) as Record<string, unknown>, "");
     if (!ok) return "User denied this action.";
-  } else if (mode === "ask" && name !== "write_file" && name !== "edit_file") {
+  } else if ((mode === "ask" && name !== "write_file" && name !== "edit_file") || (mode === "plan" && name !== "which_command")) {
     const ok = await ask(name, args, "");
     if (!ok) return "User denied this action.";
   }
