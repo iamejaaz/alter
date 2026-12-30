@@ -39,8 +39,8 @@ export function stepTitle(ask: ToolAsk): string {
   return end(...STEPS[tool] ?? [`use ${tool.replace(/_/g, " ")} on`, `use ${tool.replace(/_/g, " ")} in`]);
 }
 
-export const placeNotes = ({ places = {} }: ToolAsk) => Object.entries(places)
-  .map(([path, place]) => `${Object.keys(places).length > 1 ? path : "This path"} is a link. The change goes to ${place}`);
+export const placeNotes = (ask: ToolAsk) => Object.entries(ask.places ?? {})
+  .map(([path, place]) => `${path === describe(ask).detail ? "This path" : path} is a link. The change goes to ${place}`);
 
 export function describe(ask: ToolAsk): { title: string; detail: string; mono: boolean; caption?: string } {
   const i = ask.input;
