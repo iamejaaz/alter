@@ -111,7 +111,7 @@ class Composer(app: Main, start: String, hint: String, typed: (String) -> Unit, 
             pad(12, if (value) 2 else 6, 12, if (value) 4 else 10)
             box.orientation = if (value) HORIZONTAL else VERTICAL
             this.field.at(if (value) 0 else FILL, WRAP, if (value) 1f else 0f)
-            this.field.pad(18, if (value) 10 else 14, 18, 4)
+            this.field.pad(18, if (value) 10 else 14, 18, if (value) 10 else 4)
             foot.at(if (value) WRAP else FILL).pad(6, 0, 6, if (value) 2 else 6)
             lead.show(!value)
         }
