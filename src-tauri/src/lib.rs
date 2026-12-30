@@ -2641,11 +2641,12 @@ async fn codex_chat<R: tauri::Runtime>(
     rewind: Option<rewind::Rewind>,
     goal: Option<codex_goal::Goal>,
     unattended: Option<bool>,
+    away: Option<bool>,
     on_chunk: tauri::ipc::Channel<String>,
 ) -> Result<bool, String> {
     let run = app.state::<local_runs::Registry>().start(&conv_id, &run_id, "codex", alter_profile.unwrap_or_default(), on_chunk)?;
     let on_chunk = run.clone();
-    run.execute(run_codex(app, prompt, cwd, conv_id, run_id, session_id, model, effort, speed, permission_mode, images, identity, mcp, alter_profile, fork.unwrap_or(false), rewind, goal, unattended.unwrap_or(false), on_chunk)).await
+    run.execute(run_codex(app, prompt, cwd, conv_id, run_id, session_id, model, effort, speed, permission_mode, images, identity, mcp, alter_profile, fork.unwrap_or(false), rewind, goal, unattended.unwrap_or(false), away.unwrap_or(false), on_chunk)).await
 }
 
 async fn run_codex<R: tauri::Runtime>(
@@ -2667,6 +2668,7 @@ async fn run_codex<R: tauri::Runtime>(
     rewind: Option<rewind::Rewind>,
     goal: Option<codex_goal::Goal>,
     unattended: bool,
+    away: bool,
     on_chunk: std::sync::Arc<local_runs::Run>,
 ) -> Result<bool, String> {
     let _awake = awake::chat_job(&conv_id);
@@ -2749,7 +2751,7 @@ async fn run_codex<R: tauri::Runtime>(
         overrides.push(o);
     }
     if keeps_folder && limits.is_none() {
-        let Some(trusted) = trust_answer(&app, &dir, CODEX_FILES, unattended || auto_reply, &stop).await else { return Ok(true) };
+        let Some(trusted) = trust_answer(&app, &dir, CODEX_FILES, unattended || away || auto_reply, &stop).await else { return Ok(true) };
         if !trusted {
             overrides.extend(["-c".into(), codex_untrusted(std::path::Path::new(&dir))]);
             on_chunk.send(serde_json::json!({ "type": "alter_untrusted" }).to_string());
@@ -4272,6 +4274,7 @@ async fn claude_code<R: tauri::Runtime>(
     api_key: Option<String>,
     alter_profile: Option<profiles::Profile>,
     unattended: Option<bool>,
+    away: Option<bool>,
     fork: Option<bool>,
     rewind: Option<rewind::Rewind>,
     background: Option<String>,
@@ -4280,7 +4283,7 @@ async fn claude_code<R: tauri::Runtime>(
 ) -> Result<bool, String> {
     let run = app.state::<local_runs::Registry>().start(&conv_id, &run_id, "claude", alter_profile.unwrap_or_default(), on_chunk)?;
     let on_chunk = run.clone();
-    run.execute(run_claude(app, prompt, cwd, conv_id, run_id, session_id, model, effort, speed, permission_mode, images, identity, mcp, api_key, alter_profile.unwrap_or_default(), unattended.unwrap_or(false), fork.unwrap_or(false), rewind, background, own_browser.unwrap_or(false), on_chunk)).await
+    run.execute(run_claude(app, prompt, cwd, conv_id, run_id, session_id, model, effort, speed, permission_mode, images, identity, mcp, api_key, alter_profile.unwrap_or_default(), unattended.unwrap_or(false), away.unwrap_or(false), fork.unwrap_or(false), rewind, background, own_browser.unwrap_or(false), on_chunk)).await
 }
 
 const CLAUDE_THINKING: &str = r#"{"type":"control_request","request_id":"alter-thinking","request":{"subtype":"set_max_thinking_tokens","max_thinking_tokens":null,"thinking_display":"summarized"}}"#;
@@ -4302,6 +4305,7 @@ async fn run_claude<R: tauri::Runtime>(
     api_key: Option<String>,
     alter_profile: profiles::Profile,
     unattended: bool,
+    away: bool,
     fork: bool,
     rewind: Option<rewind::Rewind>,
     background: Option<String>,
@@ -4426,7 +4430,7 @@ async fn run_claude<R: tauri::Runtime>(
         if let Some(limits) = limits.as_ref().filter(|_| !perm.starts_with("review-")) {
             cmd.args(limits.args(&perm));
         } else if !perm.starts_with("review-") && !cwd.is_empty() {
-            let Some(trusted) = trust_answer(&app, &cwd, CLAUDE_CODE_FILES, unattended, &stop).await else { return Ok(true) };
+            let Some(trusted) = trust_answer(&app, &cwd, CLAUDE_CODE_FILES, unattended || away, &stop).await else { return Ok(true) };
             if !trusted {
                 untrusted = true;
                 cmd.args(["--setting-sources", "user"]);

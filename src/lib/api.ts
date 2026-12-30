@@ -1105,7 +1105,8 @@ export async function codexChat(
   onModelSwitch?: (from: string, to: string) => void,
   onMessage?: (id: string, questions: { title?: string; options?: string[] }[]) => void,
   onCommandsStopped?: (commands: string[]) => void,
-  onUntrusted?: () => void
+  onUntrusted?: () => void,
+  away = false
 ): Promise<{ content: string; interrupted: boolean; threadId: string | null; tokens: number | null; capacity?: number; at?: string; pictures: string[] }> {
   let at: string | undefined;
   let streamed = "";
@@ -1440,7 +1441,7 @@ export async function codexChat(
     const context = reattach ? {} : await localContext(convId, permissionMode, room, "codex", unattended);
     if (signal.aborted) throw new DOMException("Stopped", "AbortError");
     signal.addEventListener("abort", onAbort);
-    await runLocalStream("codex_chat", { prompt, images, cwd, convId, runId, sessionId: threadId, model, effort, speed: speed ?? null, permissionMode, alterProfile, fork, rewind, unattended, goal: goal?.action === "set" ? goal : goal && { action: goal.action }, ...context }, channel, reattach, stage => {
+    await runLocalStream("codex_chat", { prompt, images, cwd, convId, runId, sessionId: threadId, model, effort, speed: speed ?? null, permissionMode, alterProfile, fork, rewind, unattended, away, goal: goal?.action === "set" ? goal : goal && { action: goal.action }, ...context }, channel, reattach, stage => {
       if (stage === "merged") smoother.finish();
       onReplay?.(stage);
     });
@@ -1662,7 +1663,8 @@ export async function claudeCodeChat(
   onModelSwitch?: (change: { id: string; from: string; to: string; category?: string }) => void,
   onModel?: (model: string) => void,
   open: AgentRun[] = [],
-  onMode?: (mode: string) => void
+  onMode?: (mode: string) => void,
+  away = false
 ): Promise<{ content: string; interrupted: boolean; sessionId: string | null; costUsd: number | null; tokens: number | null; capacity?: number; limitMessage?: string; at?: string }> {
   let at: string | undefined;
   let streamed = ""; // text of the current segment (reset at each tool boundary)
@@ -2111,7 +2113,7 @@ export async function claudeCodeChat(
     if (signal.aborted && !wake) throw new DOMException("Stopped", "AbortError");
     signal.addEventListener("abort", onAbort);
     if (signal.aborted) onAbort();
-    await runLocalStream(wake ? "claude_wake" : "claude_code", { prompt, images, cwd, convId, runId, sessionId, model, effort, speed: speed ?? null, permissionMode, ...context, apiKey: apiKey || null, alterProfile: !apiKey && alterProfile, ...(wake ? {} : { unattended, fork, rewind, background: background || null, ownBrowser }) }, channel, reattach, stage => {
+    await runLocalStream(wake ? "claude_wake" : "claude_code", { prompt, images, cwd, convId, runId, sessionId, model, effort, speed: speed ?? null, permissionMode, ...context, apiKey: apiKey || null, alterProfile: !apiKey && alterProfile, ...(wake ? {} : { unattended, away, fork, rewind, background: background || null, ownBrowser }) }, channel, reattach, stage => {
       if (stage === "merged") smoother.finish();
       onReplay?.(stage);
     });
