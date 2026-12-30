@@ -1417,7 +1417,6 @@ export async function codexChat(
           if (item.type === "imageGeneration" && ev.method === "item/started") onProgress?.("Making a picture");
           if (item.type === "imageGeneration" && ev.method === "item/completed" && item.savedPath && !item.failure && !shown.has(id)) pictures.push(String(item.savedPath));
           if (atStart !== (ev.method === "item/started")) return;
-          if (item.status === "declined") return;
           if (id && shown.has(id)) return;
           const label = codexLabel(item, cwd);
           if (!label) return;
@@ -1425,7 +1424,7 @@ export async function codexChat(
           const markFailed = activity(label, id);
           if (failed) markFailed();
           else if (id) failureLabels.set(id, markFailed);
-          if (item.type === "fileChange") codexChanges(item).forEach((change, i) => onDetail?.(id + "/" + i, stepOutput(change.diff)));
+          if (item.type === "fileChange") codexChanges(item).forEach((change, i) => onDetail?.(id + "/" + i, item.status === "declined" ? "This was denied, so it did not run." : stepOutput(change.diff)));
           if (item.type === "imageGeneration") onDetail?.(id + "/0", String(item.savedPath ?? ""));
           return;
         }
