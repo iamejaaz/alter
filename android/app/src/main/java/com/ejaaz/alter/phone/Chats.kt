@@ -131,6 +131,7 @@ class ChatsScreen(app: Main) : Screen(app) {
     private var entries: List<Entry> = emptyList()
     private lateinit var strip: Strip
     private lateinit var page: LinearLayout
+    private lateinit var head: View
     private lateinit var list: ListView
     private lateinit var empty: FrameLayout
     private lateinit var start: View
@@ -227,7 +228,7 @@ class ChatsScreen(app: Main) : Screen(app) {
             asButton()
             setOnClickListener { app.push(NewScreen(app)) }
         }.over(WRAP, WRAP, Gravity.BOTTOM or Gravity.END, r = 16)
-        val head = app.row(
+        head = app.row(
             app.label(look, 28f, medium = true, content = "Chats").apply { heading() }.at(0, WRAP, 1f),
             app.iconButton(look, R.drawable.ic_gear, "Settings") { app.push(SettingsScreen(app)) }.at(48, 48),
         ).apply { pad(20, 10, 10, 10) }
@@ -282,6 +283,9 @@ class ChatsScreen(app: Main) : Screen(app) {
     }
 
     private fun room() {
+        val tight = field.hasFocus() && edge.keyboard > edge.bottom && app.resources.displayMetrics.heightPixels - edge.top - edge.keyboard < app.dp(230)
+        head.show(!tight)
+        strip.show(strip.title.isNotEmpty() && !tight)
         val free = Store.find.isEmpty() && edge.keyboard == 0
         start.show(free)
         val under = maxOf(edge.bottom, edge.keyboard) + app.dp(if (free) 88 else 16)
@@ -309,6 +313,7 @@ class ChatsScreen(app: Main) : Screen(app) {
 
     override fun changed() {
         strip.update()
+        room()
         val rows = Store.rows
         val find = Store.find
         val found = Store.found?.takeIf { it.find == find }
@@ -350,7 +355,6 @@ class ChatsScreen(app: Main) : Screen(app) {
         if (find != searched) {
             searched = find
             list.setSelection(0)
-            room()
             app.backing()
         }
         reach()
