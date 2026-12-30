@@ -103,6 +103,12 @@ struct Driven {
     late: Vec<String>,
 }
 
+impl Driven {
+    fn left(&self) -> bool {
+        self.acted && self.steps.is_empty()
+    }
+}
+
 static DRIVEN: Mutex<Option<Driven>> = Mutex::new(None);
 
 fn drive<T>(target: &str, change: impl FnOnce(&mut Driven) -> T) -> Option<T> {
@@ -110,14 +116,11 @@ fn drive<T>(target: &str, change: impl FnOnce(&mut Driven) -> T) -> Option<T> {
 }
 
 pub(crate) fn driven(target: &str) -> bool {
-    drive(target, |_| ()).is_some()
+    drive(target, |driven| !driven.left()) == Some(true)
 }
 
 pub(crate) fn user_acts(target: &str) {
-    DRIVEN.lock().unwrap_or_else(|e| e.into_inner()).take_if(|driven| {
-        driven.acted |= driven.target == target;
-        driven.acted && driven.steps.is_empty()
-    });
+    drive(target, |driven| driven.acted = true);
 }
 
 fn cancel_questions(tab: &Arc<Tab>) -> Result<(), String> {
@@ -128,14 +131,18 @@ fn cancel_questions(tab: &Arc<Tab>) -> Result<(), String> {
         let message: String = event.params.message.chars().take(300).collect();
         let note = format!("The page showed a dialog ({kind}), which was {}: {message}", if kind == "alert" { "closed" } else { "cancelled" });
         let ours = drive(page.get_target_id(), |driven| {
+            if driven.left() {
+                return false;
+            }
             let late = driven.steps.is_empty().then_some(&mut driven.late);
             for notes in driven.steps.iter_mut().map(|(_, notes)| notes).chain(late) {
                 if notes.last() != Some(&note) && notes.len() < 20 {
                     notes.push(note.clone());
                 }
             }
+            true
         });
-        if ours.is_some() {
+        if ours == Some(true) {
             let _ = page.get_dialog().dismiss();
         }
     })).map(|_| ()).map_err(|e| e.to_string())
@@ -160,9 +167,10 @@ fn cancelling(tab: &Arc<Tab>, act: impl FnOnce() -> Result<String, String>) -> R
     let visible = crate::agent_browser::visible();
     let notes = drive(target, |driven| {
         let at = driven.steps.iter().position(|(id, _)| *id == step)?;
-        Some(driven.steps.remove(at).1)
+        let (_, notes) = driven.steps.remove(at);
+        driven.acted |= visible && driven.steps.is_empty();
+        Some(notes)
     }).flatten().unwrap_or_default().join("\n");
-    DRIVEN.lock().unwrap_or_else(|e| e.into_inner()).take_if(|driven| driven.target == *target && driven.steps.is_empty() && (driven.acted || visible));
     if notes.is_empty() {
         return result;
     }
