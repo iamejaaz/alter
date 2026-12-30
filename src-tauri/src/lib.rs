@@ -1357,7 +1357,8 @@ fn error_text(text: &str, most: usize, deep: u8) -> String {
     let mut out = pick(first);
     if let Some(error) = first.get("error") {
         let mut inner = pick(error);
-        if let Some(raw) = error.pointer("/metadata/raw").and_then(short) {
+        let raw = error.pointer("/metadata/raw").map(|raw| if raw.is_object() { raw.to_string().into() } else { raw.clone() });
+        if let Some(raw) = raw.as_ref().and_then(short) {
             inner.insert("metadata".into(), serde_json::json!({ "raw": raw }));
         }
         if let Some(text) = short(error) {
