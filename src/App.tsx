@@ -708,7 +708,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     } catch (e) { setError(String(e)); }
   };
   const [changingTime, setChangingTime] = useState<string | null>(null);
-  const [signingIn, setSigningIn] = useState<{ kind: "claude" | "codex"; profile: Profile; url?: string }>();
+  const [signingIn, setSigningIn] = useState<Record<string, { url?: string } | undefined>>({});
   const [signInFailed, setSignInFailed] = useState<{ chat: string; text: string }>();
   const [updatingAgent, setUpdatingAgent] = useState(false);
   const work = useWorkPanels();
@@ -4442,6 +4442,10 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
   const bannerText = (activeId && convErrors[activeId]) || error || "";
   const bannerAction = !!activeId && !!offeredReset(bannerText, usageProvider?.reading) && !scheduled.some(x => x.convId === activeId && x.resume) || !!outdatedAgent(bannerText) ||
     (/is out of credits\b/.test(bannerText) && !!topUpUrl(settings.baseUrl)) ||
+  const signInKind = usageConnection && isCodexUrl(usageConnection.baseUrl) ? "codex" : "claude";
+  const signInProfile = usageConnection?.alterProfile || false;
+  const signInKey = `${signInKind} ${signInProfile}`;
+  const waitingSignIn = signingIn[signInKey];
     (!!usageProvider && !!usageConnection && bannerText === loginError(usageConnection.baseUrl));
   const signInNote = !!usageConnection && bannerText === loginError(usageConnection.baseUrl) && signInFailed?.chat === activeId ? signInFailed?.text : undefined;
   const lastAsked = active?.messages.filter(m => m.role === "user" && !m.hidden).pop();
@@ -6221,15 +6225,15 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
                 )}
                 {usageProvider && usageConnection && activeId && convErrors[activeId] === loginError(usageConnection.baseUrl) && (<>
                   <button
-                    aria-disabled={!!signingIn}
+                    aria-disabled={!!waitingSignIn}
                     onClick={async () => {
-                      if (signingIn) return;
-                      const kind = isCodexUrl(usageConnection.baseUrl) ? "codex" : "claude";
-                      const profile = usageConnection.alterProfile || false;
-                      setSigningIn({ kind, profile });
+                      if (waitingSignIn) return;
+                      const [kind, profile] = [signInKind, signInProfile] as const;
+                      const mark = (state?: { url?: string }) => setSigningIn(all => ({ ...all, [signInKey]: state }));
+                      mark({});
                       setSignInFailed(undefined);
                       const watching = listen<{ kind: string; url: string; alterProfile?: Profile }>("alter://cli-login-url", ({ payload }) => {
-                        if (payload.kind === kind && (payload.alterProfile || false) === profile) setSigningIn({ kind, profile, url: payload.url });
+                        if (payload.kind === kind && (payload.alterProfile || false) === profile) mark({ url: payload.url });
                       });
                       try {
                         await watching;
@@ -6242,21 +6246,21 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
                       } catch (e) {
                         setSignInFailed({ chat: activeId, text: e instanceof Error ? e.message : String(e) });
                       } finally {
-                        setSigningIn(undefined);
+                        mark();
                         void watching.then(stop => stop());
                       }
                     }}
                     className="shrink-0 rounded-md border border-[var(--danger-bd)] px-2.5 py-1 text-[var(--danger)] hover:bg-[var(--danger-bg)] aria-disabled:pointer-events-none aria-disabled:opacity-60"
                   >
-                    {signingIn ? "Finish in your browser…" : "Sign in"}
+                    {waitingSignIn ? "Finish in your browser…" : "Sign in"}
                   </button>
-                  {signingIn?.url && (
-                    <button onClick={() => void invoke("open_external", { url: signingIn.url })} className="shrink-0 rounded-md px-1.5 py-1 underline hover:bg-[var(--danger-bg)]">
+                  {waitingSignIn?.url && (
+                    <button onClick={() => void invoke("open_external", { url: waitingSignIn.url })} className="shrink-0 rounded-md px-1.5 py-1 underline hover:bg-[var(--danger-bg)]">
                       Open the sign in page
                     </button>
                   )}
-                  {signingIn && (
-                    <button onClick={() => { void cancelCliLogin(signingIn.kind, signingIn.profile); focusComposer(); }} className="shrink-0 rounded-md px-1.5 py-1 underline hover:bg-[var(--danger-bg)]">
+                  {waitingSignIn && (
+                    <button onClick={() => { void cancelCliLogin(signInKind, signInProfile); focusComposer(); }} className="shrink-0 rounded-md px-1.5 py-1 underline hover:bg-[var(--danger-bg)]">
                       Cancel
                     </button>
                   )}
