@@ -2355,7 +2355,7 @@ mod local_boundary_tests {
 #[tauri::command]
 fn keep_awake(busy: bool, working: bool, waiting: Vec<String>) {
     updater::BUSY.store(busy, std::sync::atomic::Ordering::SeqCst);
-    awake::chats(working, waiting);
+    awake::chats(working || busy && remote::on(), waiting);
 }
 
 fn feed_prompt(child: &mut tokio::process::Child, prompt: String) {
