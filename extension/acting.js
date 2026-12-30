@@ -15,6 +15,7 @@
     for (const old of document.querySelectorAll("alter-acting")) old.remove();
     host = document.createElement("alter-acting");
     host.setAttribute("aria-hidden", "true");
+    host.popover = "manual";
     host.style.cssText = "all:initial!important;position:fixed!important;inset:0!important;display:block!important;pointer-events:none!important;z-index:2147483647!important";
     sign = document.createElement("div");
     sign.style.cssText = "position:absolute;inset:0;box-shadow:inset 0 0 0 2px rgba(120,120,120,.55)";
@@ -33,11 +34,23 @@
     bar.append(stop);
     sign.append(bar);
     host.attachShadow({ mode: "closed" }).append(sign);
-    new MutationObserver(() => {
-      if (!shown || host.isConnected) return;
-      if (++removed < 5) document.documentElement.append(host);
-      else if (removed === 5) chrome.runtime.sendMessage({ type: "tabs-sign-removed" }).catch(() => {});
-    }).observe(document, { childList: true, subtree: true });
+    new MutationObserver((changes) => {
+      if (!shown || (host.isConnected && !changes.some((one) => one.type === "attributes"))) return;
+      if (!host.isConnected && !host.parentNode && ++removed === 5) chrome.runtime.sendMessage({ type: "tabs-sign-removed" }).catch(() => {});
+      if (removed < 5) place();
+    }).observe(document, { childList: true, subtree: true, attributes: true, attributeFilter: ["open"] });
+  };
+  const topDialog = () => {
+    let at = document.elementFromPoint(innerWidth / 2, 1);
+    for (let inside; (inside = at?.shadowRoot?.elementFromPoint(innerWidth / 2, 1)) && inside !== at; ) at = inside;
+    for (; at; at = at.parentElement || at.getRootNode().host) if (at.matches("dialog:modal")) return at;
+    return null;
+  };
+  const place = () => {
+    const dialog = topDialog();
+    const home = dialog || document.documentElement;
+    if (host.parentNode !== home) home.append(host);
+    if (dialog && !host.matches(":popover-open")) host.showPopover();
   };
   const painted = () => new Promise((done) => {
     requestAnimationFrame(() => requestAnimationFrame(done));
@@ -47,7 +60,7 @@
     if (sender.id !== chrome.runtime.id || msg?.type !== "tabs-acting") return;
     if (msg.show) {
       if (!host) build();
-      if (!host.isConnected && removed < 5) document.documentElement.append(host);
+      if (removed < 5) place();
       sign.style.display = "block";
       shown = true;
       clearTimeout(timer);

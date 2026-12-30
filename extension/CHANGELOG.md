@@ -3,6 +3,7 @@
 ## 0.2.111
 
 - **A tab you open yourself stays yours** when the page a chat works on tries to open a window at the same time.
+- **Stop on the page works while the page shows a dialog.**
 
 ## 0.2.105
 
