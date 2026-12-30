@@ -183,7 +183,7 @@ const TOOLS = {
     const tab = await useTab(ctx);
     const most = within(ctx.args.max_chars, 50_000, 60_000);
     const text = await inPage(ctx, { frame: (await pageFrames(ctx)).main }, articleText);
-    return (await movedAway(ctx)) || { text: `${tab.title}\n${tab.url}\n\n${text.slice(0, most)}${text.length > most ? `\n(cut at ${most} of ${text.length} characters)` : ""}` };
+    return (await movedAway(ctx)) || { text: `${tab.title}\n${redact(tab.url)}\n\n${text.slice(0, most)}${text.length > most ? `\n(cut at ${most} of ${text.length} characters)` : ""}` };
   },
   async find(ctx) {
     await useTab(ctx);

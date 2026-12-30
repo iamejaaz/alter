@@ -214,6 +214,7 @@ async function clickableNodes(ctx, session) {
 
 const GROUPS = new Set(["row", "listitem", "article", "treeitem"]);
 const FIELDS = /^(textbox|searchbox|combobox|spinbutton|slider|listbox|Date|DateTime|InputTime|ColorWell|PopUpButton|MenuListPopup)$/;
+const SECRET = /\b(cc-|one-time-code|(current|new)-password)/;
 const quoted = (text) => `"${text.replace(/["\\]/g, "\\$&")}"`;
 
 function linkOf(address, page) {
@@ -245,6 +246,11 @@ async function collect(ctx, { under } = {}) {
     const clicks = clickable.get(frame.session);
     const { nodes } = await cdp(ctx, "Accessibility.getFullAXTree", { frameId: frame.id }, frame.session);
     const byId = new Map(nodes.map((n) => [n.nodeId, n]));
+    for (const n of nodes) {
+      if (!FIELDS.test(n.role?.value) || !flat(n.value?.value) || !SECRET.test(clicks.attribute(n.backendDOMNodeId, ["autocomplete"]))) continue;
+      n.value.value = "hidden";
+      n.childIds = [];
+    }
     const textOf = (n, room) => textUnder(byId, n, room);
     const holdsControl = (n) => (n.childIds || []).some((id) => {
       const child = byId.get(id);
