@@ -311,7 +311,7 @@ export default function ConnectorsPage({ active, connectors, onChange, persist, 
           <>
           <Row
             title={<label htmlFor="connector-url">URL</label>}
-            desc={!validUrl ? "Enter a complete HTTP or HTTPS address." : undefined}
+            desc={!validUrl ? "Enter a complete HTTP or HTTPS address." : "Put a key under Headers, not in the address."}
             control={<input id="connector-url" value={e.url ?? ""} onChange={(ev) => set({ url: ev.target.value })} placeholder="https://example.com/mcp" className={`${field} font-mono`} />}
           />
             <Row title={<label htmlFor="connector-headers">Headers</label>} desc={<>One Name: value per line, for servers that need a token.{valuesNote}</>}>
