@@ -146,6 +146,7 @@ class ChatScreen(app: Main, val chat: String) : Screen(app) {
     private lateinit var mode: TextView
     private lateinit var send: View
     private lateinit var stop: View
+    private lateinit var halt: View
     private lateinit var blocked: TextView
     private lateinit var inline: Inline
     private var lines: List<Line> = emptyList()
@@ -172,9 +173,11 @@ class ChatScreen(app: Main, val chat: String) : Screen(app) {
         formatted.clear()
         title = app.label(look, 17f, medium = true).one().apply { heading() }
         under = app.label(look, 13f, look.dim).one()
+        halt = app.iconButton(look, R.drawable.ic_stop, "Stop") { stop() }
         head = app.row(
             app.iconButton(look, R.drawable.ic_back, "Back to chats") { app.pop() }.at(48, 48, r = 4),
             app.column(title, under.at(t = 2)).at(0, WRAP, 1f),
+            halt.at(48, 48, l = 4),
         ).apply { pad(6, 6, 16, 6); minimumHeight = dp(60) }
         strip = Strip(app, false)
         list = ListView(app).apply {
@@ -259,6 +262,7 @@ class ChatScreen(app: Main, val chat: String) : Screen(app) {
         composer.low = low && typing
         head.show(!(typing && room < app.dp(230)))
         composer.show(talk?.blocked.isNullOrEmpty() && !(card != null && (low || inCard)))
+        halt.show(talk?.running == true && composer.visibility != View.VISIBLE)
         strip.show(strip.title.isNotEmpty() && !low)
         under.text = strip.title.takeIf { low && it.isNotEmpty() } ?: Store.row(chat)?.project ?: ""
         under.show(under.text.isNotEmpty())
@@ -414,6 +418,7 @@ class ChatScreen(app: Main, val chat: String) : Screen(app) {
         val words = field.text.isNotBlank()
         stop.show(t.running)
         stop.enable(up && stopping != t.run)
+        halt.enable(stop.isEnabled)
         send.show(!t.running || words)
         send.enable(up && words && !asking && t.mode.isNotEmpty())
         send.contentDescription = if (t.running) "Send after this answer" else "Send"
