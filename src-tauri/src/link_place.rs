@@ -23,20 +23,24 @@ fn write_place(path: &Path) -> Option<PathBuf> {
     None
 }
 
+fn shown(path: &Path) -> String {
+    let text = crate::panel_limits::plain(path);
+    text.strip_prefix(r"\\?\UNC\").map(|share| format!(r"\\{share}")).unwrap_or(text)
+}
+
 fn link_place(folder: &Path, path: &str) -> Option<String> {
     let path = folder.join(path);
     if !path.is_absolute() || crate::agent_browser::on_other_computer(&path, folder) {
         return None;
     }
     let named = plain(&path);
-    let named = match (named.strip_prefix(folder), folder.canonicalize()) {
-        (Ok(inside), Ok(root)) => root.join(inside),
-        _ => named,
+    let (named, above) = match (named.strip_prefix(folder), folder.canonicalize()) {
+        (Ok(inside), Ok(root)) => (root.join(inside), folder),
+        _ => (named, Path::new("")),
     };
-    let shown = |path: &Path| {
-        let text = path.to_string_lossy().into_owned();
-        if cfg!(windows) { text.strip_prefix(r"\\?\").map(str::to_string).unwrap_or(text) } else { text }
-    };
+    if !path.ancestors().take_while(|part| *part != above).any(Path::is_symlink) {
+        return None;
+    }
     let place = shown(&write_place(&path)?);
     (place != shown(&named)).then_some(place)
 }
@@ -52,6 +56,16 @@ pub async fn link_places(folder: Option<String>, paths: Vec<String>) -> Vec<Opti
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_real_place_is_written_as_windows_shows_it() {
+        for (path, text) in [
+            (r"\\?\C:\w\a.txt", r"C:\w\a.txt"), (r"\\?\UNC\server\share\a.txt", r"\\server\share\a.txt"),
+            (r"\\server\share\a.txt", r"\\server\share\a.txt"), ("/w/a.txt", "/w/a.txt"),
+        ] {
+            assert_eq!(shown(Path::new(path)), text);
+        }
+    }
 
     #[cfg(unix)]
     #[test]
@@ -80,6 +94,9 @@ mod tests {
             assert_eq!(link_place(&root, root.join(path).to_str().unwrap()), place, "{path}");
             assert_eq!(link_place(&base.join("alias"), base.join("alias").join(path).to_str().unwrap()), place, "{path}");
         }
+        assert_eq!(link_place(&base.join("alias"), "../alias/src/a.txt"), None);
+        assert_eq!(link_place(&base.join("alias"), "../away/b.txt"), None);
+        assert_eq!(link_place(&root, base.join("alias/src/a.txt").to_str().unwrap()), Some(root.join("src/a.txt").to_string_lossy().into_owned()));
         assert_eq!(link_place(Path::new(""), "a.txt"), None);
         assert_eq!(link_place(Path::new(""), root.join("link.txt").to_str().unwrap()), away("b.txt"));
     }
