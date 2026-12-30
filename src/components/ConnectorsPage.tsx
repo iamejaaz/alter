@@ -38,9 +38,9 @@ const PRESETS: { name: string; c: Omit<Connector, "id" | "enabled"> }[] = [
   { name: "Command", c: { name: "", kind: "command", command: "", args: "" } },
 ];
 
-function Problem({ status }: { status?: string }) {
+function Problem({ status, app }: { status?: string; app?: boolean }) {
   if (!status) return null;
-  return <span className="mt-0.5 block text-xs text-[var(--danger)]">{status === "needs-auth" ? "Needs sign-in. Claude Code could not use it in the last chat." : "Did not connect in the last Claude Code chat. Check the command or URL."}</span>;
+  return <span className="mt-0.5 block text-xs text-[var(--danger)]">{status === "needs-auth" ? !app ? "Needs a sign-in that Alter cannot do for this address. If the server accepts a token, add it under Headers. Or add the server with claude mcp in Terminal and sign in there." : "Needs sign-in. Claude Code could not use it in the last chat." : "Did not connect in the last Claude Code chat. Check the command or URL."}</span>;
 }
 
 function AppRow({ app, connector, logins, apps, problem, onToggle, onEdit }: {
@@ -112,7 +112,7 @@ function AppRow({ app, connector, logins, apps, problem, onToggle, onEdit }: {
   return (
     <Row
       title={named ? <button data-item={connector.id} onClick={onEdit} className="text-left">{app.name}{connector.name !== app.name && ` · ${connector.name}`}</button> : app.name}
-      desc={own ? <>Uses the headers you added.{connector?.enabled && <Problem status={problem} />}</> : only ? text(only) : short ? <>{busy[0] && `${busy[0].label}: `}{text(busy[0] ?? logins[0])}</> : !logins.length && !connector ? "Not connected" : undefined}
+      desc={own ? <>Uses the headers you added.{connector?.enabled && <Problem app status={problem} />}</> : only ? text(only) : short ? <>{busy[0] && `${busy[0].label}: `}{text(busy[0] ?? logins[0])}</> : !logins.length && !connector ? "Not connected" : undefined}
       control={(connector || only || short) && (
         <div className="flex flex-wrap items-center gap-2">
           {!own && (short ? logins : only ? [only] : []).map(button)}
