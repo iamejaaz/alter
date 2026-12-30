@@ -8,10 +8,16 @@ import { mathAsSource } from "../lib/passage";
 import { marked } from "marked";
 import DOMPurify from "dompurify";
 
+const DRAWN_TAGS = new Set("a abbr b bdi bdo blockquote br caption center cite code col colgroup dd del details dfn div dl dt em figcaption figure h1 h2 h3 h4 h5 h6 hr i img ins kbd li mark ol p picture pre q rp rt ruby s samp small source span strike strong sub summary sup table tbody td tfoot th thead tr tt u ul var wbr".split(" "));
+const showOtherTags = (html: string) => html.replace(/<(?!!--)(?=[/?!a-z])(?:\/?([a-z][^\s/>]*))?/gi, (tag, name) => DRAWN_TAGS.has(name) ? tag : "&lt;" + tag.slice(1));
+
 marked.use({
   breaks: true,
   gfm: true,
-  renderer: { checkbox: ({ checked }) => `<span role="img" aria-label="${checked ? "Done" : "Open"}">${checked ? "☑" : "☐"}\uFE0E</span> ` },
+  renderer: {
+    html: ({ text }) => showOtherTags(text),
+    checkbox: ({ checked }) => `<span role="img" aria-label="${checked ? "Done" : "Open"}">${checked ? "☑" : "☐"}\uFE0E</span> `,
+  },
 });
 
 function cellText(cell: HTMLTableCellElement) {
