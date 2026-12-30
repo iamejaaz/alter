@@ -1362,7 +1362,7 @@ fn error_text(text: &str, most: usize, deep: u8) -> String {
         }
         if let Some(text) = short(error) {
             out.insert("error".into(), text);
-        } else if said(&inner) || inner.contains_key("metadata") {
+        } else if !inner.is_empty() && (said(&out) || said(&inner) || inner.contains_key("metadata")) {
             out.insert("error".into(), inner.into());
         }
     }
