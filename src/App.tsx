@@ -2623,7 +2623,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
         connectionId: settings.activeConnectionId,
         model: settings.model,
         effort: settings.effort,
-        mode: selected.mode,
+        mode: routine ? tighterMode(ownMode, routine.mode ?? "ask") : selected.mode,
         speed,
         ...context,
         routineId: opts?.routineId,
