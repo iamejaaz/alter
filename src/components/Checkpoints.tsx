@@ -6,7 +6,7 @@ import { Diff, diffLines } from "./AskCard";
 import { IconChevronRight } from "./Icons";
 import WorkSection from "./WorkSection";
 
-export type Turn = {
+type Turn = {
   id: string;
   title: string;
   at: number;
@@ -159,7 +159,7 @@ function FileReview({ chat, turn, file, disabled, working, undo }: { chat: strin
   );
 }
 
-export const when = (at: number) => {
+const when = (at: number) => {
   const date = new Date(at);
   const today = date.toDateString() === new Date().toDateString();
   return date.toLocaleString([], { ...(today ? {} : { day: "numeric", month: "short" }), hour: "numeric", minute: "2-digit" });
