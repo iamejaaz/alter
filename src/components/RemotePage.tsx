@@ -79,6 +79,8 @@ function when(ms: number) {
   return today ? `today at ${time}` : `on ${at.toLocaleDateString([], { day: "numeric", month: "long" })} at ${time}`;
 }
 
+const inView = (el: HTMLElement | null) => el?.scrollIntoView({ block: "nearest" });
+
 export default function RemotePage({ askFirst, onAskFirst, autostart, onAutostart }: {
   askFirst: boolean; onAskFirst: () => void; autostart: boolean | null; onAutostart: () => void;
 }) {
@@ -228,7 +230,7 @@ export default function RemotePage({ askFirst, onAskFirst, autostart, onAutostar
           )}
         </div>
       )}
-      {error && <p role="alert" className="py-2 text-[0.8125rem] text-[var(--danger)]">{error}</p>}
+      {error && <p role="alert" ref={inView} className="py-2 text-[0.8125rem] text-[var(--danger)]">{error}</p>}
       {!!phones.length && !steps && (
         <>
           <Row title="Remote control" desc={!remote.on ? "Off. No phone can open your chats." : remote.offline ? "On, but your Mac has no internet right now." : "On. The phones below can open your chats."}

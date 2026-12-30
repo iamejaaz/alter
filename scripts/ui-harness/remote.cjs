@@ -60,6 +60,7 @@ const assert = require("node:assert/strict");
       await page.evaluate(() => { window.refuse = true; });
       await button("The app is on my phone").click();
       await page.getByRole("alert").getByText(/Touch ID or your Mac password/).waitFor();
+      assert.ok(await page.getByRole("alert").evaluate(el => { const { top, bottom } = el.getBoundingClientRect(); return top >= 0 && bottom <= innerHeight + 1; }));
       await page.evaluate(() => { window.refuse = false; });
       await button("The app is on my phone").click();
       await page.getByText("Step 2 of 3").waitFor();
