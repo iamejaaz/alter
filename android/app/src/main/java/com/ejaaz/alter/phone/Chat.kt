@@ -145,6 +145,7 @@ class ChatScreen(app: Main, val chat: String) : Screen(app) {
     private var edge = Edge(0, 0, 0, 0, 0)
     private var card: Card? = null
     private var cardFor: Ask? = null
+    private var later = false
     private val formatted = HashMap<String, CharSequence>()
 
     private val talk get() = Store.talk?.takeIf { it.chat == chat }
@@ -227,8 +228,11 @@ class ChatScreen(app: Main, val chat: String) : Screen(app) {
     override fun edge(e: Edge) {
         edge = e
         page.setPadding(e.left, e.top, e.right, maxOf(e.bottom, e.keyboard))
+        if (later) talk?.let { cards(it) }
         fit()
     }
+
+    private fun writing() = field.hasFocus() && field.text.isNotBlank() && edge.keyboard > edge.bottom
 
     private fun fit() {
         val m = app.resources.displayMetrics
@@ -355,10 +359,22 @@ class ChatScreen(app: Main, val chat: String) : Screen(app) {
         val first = t.asks.firstOrNull()
         app.secret(first != null)
         card?.more = t.asks.size - 1
-        if (first == cardFor) return
+        val wait = first != null && (later || first != cardFor) && writing()
+        if (first == cardFor && wait == later) return
         cardFor = first
+        later = wait
         cards.removeAllViews()
-        card = first?.let { Card(app, chat, it, t.answering.getOrPut(it) { Answering(it) }, t.asks.size - 1) }
+        if (later) cards.addView(app.row(
+            app.label(look, 16f, look.warn, true, "Alter needs you").apply { accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE }.at(0, WRAP, 1f),
+            app.label(look, 15f, look.link, true, "Open"),
+        ).apply {
+            minimumHeight = dp(52)
+            pad(18, 8, 18, 8)
+            press(look, 18, shape(look.panel, dp(18).toFloat(), look.line, dp(1)))
+            asButton()
+            setOnClickListener { app.closeKeyboard() }
+        }.over(FILL, WRAP, l = 12, t = 6, r = 12, b = 4))
+        card = first?.takeIf { !later }?.let { Card(app, chat, it, t.answering.getOrPut(it) { Answering(it) }, t.asks.size - 1) }
         card?.let {
             app.closeKeyboard()
             cards.addView(it.over(FILL, WRAP, l = 12, t = 6, r = 12, b = 4))
