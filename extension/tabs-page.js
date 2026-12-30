@@ -540,5 +540,12 @@ async function pointFor(ctx, coordinate) {
 const askSign = (tabId, show) => chrome.tabs.sendMessage(tabId, { type: "tabs-acting", show }, { frameId: 0 });
 const soon = (work) => Promise.race([work.catch(() => {}), new Promise((r) => setTimeout(r, 300))]);
 const addSign = (tabId) => chrome.scripting.executeScript({ target: { tabId }, files: ["acting.js"], injectImmediately: true });
-const showSign = (tabId) => soon(askSign(tabId, true).catch(() => addSign(tabId).then(() => askSign(tabId, true))));
-const hideSign = (tabId) => soon(askSign(tabId, false));
+const signed = new Set();
+const showSign = (tabId) => {
+  signed.add(tabId);
+  return soon(askSign(tabId, true).catch(() => addSign(tabId).then(() => signed.has(tabId) && askSign(tabId, true))));
+};
+const hideSign = (tabId) => {
+  signed.delete(tabId);
+  return soon(askSign(tabId, false));
+};
