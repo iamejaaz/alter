@@ -257,7 +257,8 @@ class Card(private val app: Main, private val chat: String, private val ask: Ask
                 Store.seenNow()
                 Store.did(chat, when {
                     question -> if (yes) "You answered: ${answers?.keys()?.asSequence()?.map { answers.optString(it) }?.filter { it.isNotEmpty() }?.joinToString(", ")}" else "You skipped the question"
-                    else -> (if (yes) "You allowed: " else "You refused: ") + (ask.detail.lineSequence().firstOrNull { it.isNotBlank() } ?: ask.title).trim()
+                    !yes && ask.detail.isBlank() -> "You refused this step"
+                    else -> (if (yes) "You allowed: " else "You refused: ") + ask.detail.lineSequence().first { it.isNotBlank() }.trim()
                 }.let { if (it.length > 200) it.take(200) + "…" else it })
                 postDelayed({ free() }, 4000)
                 return@launch
