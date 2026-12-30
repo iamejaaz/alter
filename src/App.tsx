@@ -2156,7 +2156,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     if (elsewhere && /\b(?:url|path|route|page)\b|^\W*not.?found\b/i.test(sentence ?? raw.replace(/^HTTP 404\s*—/, "")))
       return "Nothing answers at the address of this connection (HTTP 404). Check its Base URL in Settings, for example whether /v1 is missing at the end.";
     if ((/\b404\b/.test(raw) && !elsewhere) || (!isLocalAgentUrl(settings.baseUrl) && /model.?not.?(?:exist|found)/i.test(raw)))
-      return `This provider doesn't have that model. Choose ${usual && usual !== settings.model ? `${usual} in the model menu, or another one` : "another one"} in Settings.`;
+      return `This provider doesn't have that model. Choose ${isLocalAgentUrl(settings.baseUrl) ? `${/^(?:claude-code|codex)?$/.test(settings.model) ? "" : "Default or "}another one in the model menu.` : `${usual && usual !== settings.model ? `${usual} in the model menu, or another one` : "another one"} in Settings.`}`;
     const most = raw.includes(" error output:\n") ? 600 : 240;
     raw = sentence ?? raw;
     return raw.length > most ? raw.slice(0, most) + "…" : raw;
