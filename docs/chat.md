@@ -298,7 +298,7 @@ The project filter sits at the top of the sidebar. Pinned chats and routines app
 - Alter shows suggested memories for review. Select **Save** to include a fact in future chats and routines, or **Dismiss** to discard it.
 - Alter no longer reads or edits `~/.claude/CLAUDE.md` for memory sharing. Claude Code can still load its own instructions. Existing files stay untouched.
 - Settings, Memory lists everything, with edit in place and Forget.
-- **Import memory** from another assistant: copy the prompt, paste the answer, review the list, add. When the answer has a bullet list, only the bullets and numbered facts are taken. A number that is the heading of a bullet list is left out. Imported lines stay in Alter and are not written to CLAUDE.md. Duplicates are skipped. Alter asks before it discards a pasted answer. While you review the list, shortcuts for New chat, Search chats and the command palette stay off so you keep your pasted text.
+- **Import memory** from another assistant: copy the prompt, paste the answer, review the list, add. When the answer has a bullet list, only the bullets and numbered facts are taken. A bullet that goes on over the next lines is taken whole. A number that is the heading of a bullet list is left out. Imported lines stay in Alter and are not written to CLAUDE.md. Duplicates are skipped. Alter asks before it discards a pasted answer. While you review the list, shortcuts for New chat, Search chats and the command palette stay off so you keep your pasted text.
 
 ## Skills
 

@@ -22,6 +22,22 @@ Put the whole list in one code block, one fact per line, each line starting with
 const MAX_ITEMS = 200;
 const MAX_LEN = 400;
 
+const newBlock = /^\s*(?:[-*•+]\s|[-*_=]{3,}$|\d+[.)]\s|#+\s|[>|]|```|~~~|\[[^\]]*\]\s*[-:])|^[^\s:][^:]{0,39}:$/;
+
+function joinWrapped(lines: string[], bullet: RegExp) {
+  const width = Math.max(40, ...lines.map((line) => line.trimEnd().length));
+  const out: string[] = [];
+  let last = "";
+  for (const line of lines.map((l) => l.trimEnd())) {
+    const wrapped = last && line && !newBlock.test(line)
+      && (/^\s/.test(line) || (!/[.!?:]$/.test(last) && last.length + 1 + line.split(/\s/)[0].length > width));
+    if (wrapped) out[out.length - 1] += ` ${line.trim()}`;
+    else out.push(line);
+    last = wrapped || bullet.test(line) ? line : "";
+  }
+  return out;
+}
+
 export function parseMemories(raw: string, existing: string[]) {
   const fenced = raw.match(/```[^\n]*\n([\s\S]*?)```/g);
   const text = fenced ? fenced.map((b) => b.replace(/```[^\n]*\n|```/g, "")).join("\n") : raw;
@@ -29,7 +45,7 @@ export function parseMemories(raw: string, existing: string[]) {
   const out: string[] = [];
   let left = 0;
   const bullet = /^\s*[-*•]\s.*[\p{L}\p{N}]/u;
-  const lines = text.split("\n").filter((line) => line.trim());
+  const lines = joinWrapped(text.split("\n"), bullet).filter((line) => line.trim());
   const listed = lines.some((line) => bullet.test(line));
   const facts = listed ? lines.filter((line, i) => bullet.test(line) || (/^\s*\d+[.)]\s/.test(line) && !bullet.test(lines[i + 1] ?? ""))) : lines;
   for (const line of facts) {
