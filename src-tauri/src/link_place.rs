@@ -10,18 +10,27 @@ fn plain(path: &Path) -> PathBuf {
 
 fn write_place(path: &Path) -> Option<PathBuf> {
     let mut path = path.to_path_buf();
-    for _ in 0..40 {
+    let mut links = 0;
+    while links < 40 {
         let (there, real) = path.ancestors().find_map(|p| Some((p, p.canonicalize().ok()?)))?;
         let mut rest = path.strip_prefix(there).ok()?.components();
         let Some(next) = rest.next() else { return Some(real) };
         let next = real.join(next);
         path = match next.read_link() {
-            Ok(link) => real.join(link).join(rest.as_path()),
+            Ok(link) => {
+                links += 1;
+                real.join(link).join(rest.as_path())
+            }
             Err(_) => {
-                let place = next.join(rest.as_path());
-                let flat = plain(&place);
-                if flat == place { return Some(flat) }
-                flat
+                let mut place = next;
+                while place != real {
+                    match rest.next() {
+                        Some(std::path::Component::ParentDir) => { place.pop(); }
+                        Some(part) => place.push(part),
+                        None => return Some(plain(&place)),
+                    }
+                }
+                real.join(rest.as_path())
             }
         };
     }
@@ -43,7 +52,7 @@ fn link_place(folder: &Path, path: &str) -> Option<String> {
         (Ok(inside), Ok(root)) => (root.join(inside), folder),
         _ => (flat.clone(), Path::new("")),
     };
-    if ![&path, &flat].iter().any(|path| path.ancestors().take_while(|part| *part != above).any(Path::is_symlink)) {
+    if path == flat && !path.ancestors().take_while(|part| *part != above).any(Path::is_symlink) {
         return None;
     }
     let (place, named) = (shown(&write_place(&path)?), shown(&named));
@@ -96,6 +105,7 @@ mod tests {
             ("src/a.txt", None), ("src/deep/new.txt", None), ("src/../src/a.txt", None), ("loop.txt", None), ("/dev/null/x", None),
             ("link.txt", away("b.txt")), ("dir/b.txt", away("b.txt")), ("dir/deep/c.txt", away("deep/c.txt")), ("new.txt", away("later.txt")),
             ("new/../link.txt", away("b.txt")), ("new/../dir/c.txt", away("c.txt")), ("new/../src/a.txt", None),
+            ("new/../dir/../away/c.txt", away("c.txt")), ("new/deep/../../link.txt", away("b.txt")), (&("new/../".repeat(50) + "link.txt"), away("b.txt")),
         ] {
             assert_eq!(link_place(&root, path), place, "{path}");
             assert_eq!(link_place(&root, root.join(path).to_str().unwrap()), place, "{path}");
