@@ -1428,7 +1428,7 @@ export default function SettingsPanel({ connectorProblems, apps, onPluginsChange
                 leftForms.add(editing.id);
                 editConnection(null);
               };
-              const canSave = !savingKey && !checkingKey && !testing && !needsLogin && !needsCli && dirty && !problem && !envIssue;
+              const canSave = !testing && !needsLogin && !needsCli && dirty && !problem && !envIssue;
               return (
                 <div onKeyDown={(e) => {
                   if (e.key !== "Enter" || composing(e.nativeEvent) || !canSave || !(e.target instanceof HTMLInputElement) || !["connection-name", "connection-url", "connection-key"].includes(e.target.id)) return;
@@ -1647,7 +1647,7 @@ export default function SettingsPanel({ connectorProblems, apps, onPluginsChange
                     <button onClick={() => void leaveForm.current()} className={cancelAction}>
                       Cancel
                     </button>
-                    <button onClick={() => saveForm()} hidden={needsLogin || (agent && !dirty)} disabled={!canSave} className={editing.isNew ? "rounded-lg bg-indigo-600 px-3 py-2 text-sm font-medium text-white hover:bg-indigo-500 disabled:opacity-50" : `${action} bg-[var(--panel-2)]`}>
+                    <button onClick={() => saveForm()} hidden={needsLogin || (agent && !dirty)} disabled={!canSave} aria-disabled={savingKey || checkingKey} className={`aria-disabled:pointer-events-none aria-disabled:opacity-50 ${editing.isNew ? "rounded-lg bg-indigo-600 px-3 py-2 text-sm font-medium text-white hover:bg-indigo-500 disabled:opacity-50" : `${action} bg-[var(--panel-2)]`}`}>
                       {checkingKey ? "Checking…" : saveAnyway ? "Save anyway" : editing.isNew && agent ? "Connect" : firstSetup ? "Start chat" : editing.isNew ? "Add connection" : "Save"}
                     </button>
                   </div>
