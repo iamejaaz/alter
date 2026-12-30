@@ -1017,6 +1017,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     setQuickSwitch(chatsOnly);
     setPickAside(false);
     setShowPalette(true);
+    if (finding) trimHistory();
     setFinding(false);
   };
   const [pickAside, setPickAside] = useState(false);
@@ -1173,12 +1174,21 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     showHistory(at < 0 || at > historyStart ? historyStart : Math.max(0, at - historyPageSize), undefined);
     setHistoryPage(page => page ?? { chat: draftKey, start: historyStart });
   };
-  const closeFind = () => {
-    findSeed.current = undefined;
+  const nearby = (index?: string) => {
+    const at = renderItems.findIndex(item => item.kind === "msg" && String(item.i) === index);
+    if (at < 0) return { start: historyStart, end: historyEnd };
+    const end = at + historyPageSize;
+    return { start: Math.max(historyStart, at - historyPageSize), end: end < renderItems.length ? end : undefined };
+  };
+  const trimHistory = () => {
     const el = scrollRef.current;
     const reading = el ? firstShown(el) : undefined;
-    const at = renderItems.findIndex(item => item.kind === "msg" && String(item.i) === reading?.dataset.index);
-    showHistory(Math.max(historyStart, at - historyPageSize), at < 0 ? historyEnd : at + historyPageSize, reading);
+    const { start, end } = nearby(reading?.dataset.index);
+    showHistory(start, end, reading);
+  };
+  const closeFind = () => {
+    findSeed.current = undefined;
+    trimHistory();
     setFinding(false);
     keepTerminalFocus();
     focusBack();
@@ -5729,7 +5739,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
                 if (!finding) setHistoryPage(undefined);
               } else {
                 const row = firstShown(el);
-                scrollPositions.current.set(activeId, { top: el.scrollTop, start: historyStart, end: historyEnd, index: row?.dataset.index, offset: (row?.getBoundingClientRect().top ?? 0) - el.getBoundingClientRect().top });
+                scrollPositions.current.set(activeId, { top: el.scrollTop, ...(finding ? nearby(row?.dataset.index) : { start: historyStart, end: historyEnd }), index: row?.dataset.index, offset: (row?.getBoundingClientRect().top ?? 0) - el.getBoundingClientRect().top });
                 if (historyPage?.chat !== activeId || historyPage.start !== historyStart || historyPage.end !== historyEnd)
                   setHistoryPage({ chat: activeId, start: historyStart, end: historyEnd });
               }
