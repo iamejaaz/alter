@@ -169,7 +169,14 @@ function ruleScope(ask: ToolAsk, rule: Record<string, unknown>): string {
 const primary = "min-h-8 rounded-md border border-transparent bg-[var(--txt)] px-2.5 py-1 text-[0.8125rem] font-medium text-[var(--bg)] disabled:opacity-50";
 const plain = "min-h-8 rounded-md border border-[var(--bd)] px-2.5 py-1 text-[0.8125rem] text-[var(--txt)] hover:bg-[var(--panel-2)]";
 
+let allowedAt = 0;
+
 function Permission({ ask, first, onAnswer }: { ask: ToolAsk; first: boolean; onAnswer: (a: Answer) => void }) {
+  const allow = (more?: Answer) => {
+    if (Date.now() - allowedAt < 800) return;
+    allowedAt = Date.now();
+    onAnswer({ behavior: "allow", updatedInput: ask.input, ...more });
+  };
   const d = describe(ask);
   const command = ask.tool === "Bash" ? d.detail : "";
   const purpose = str(ask.input.description).trim() || ask.description?.trim();
@@ -277,7 +284,7 @@ function Permission({ ask, first, onAnswer }: { ask: ToolAsk; first: boolean; on
             <button className={plain} onClick={() => setChanges(undefined)}>Back</button>
           </>
         ) : <>
-        <button className={primary} title={hint("allow")} onClick={() => onAnswer({ behavior: "allow", updatedInput: ask.input })}>
+        <button className={primary} title={hint("allow")} onClick={() => allow()}>
           {plan ? "Start" : "Allow once"}
         </button>
         {plan && <button className={plain} onClick={() => setChanges("")}>Ask for changes</button>}
@@ -286,7 +293,7 @@ function Permission({ ask, first, onAnswer }: { ask: ToolAsk; first: boolean; on
             key={k}
             className={plain}
             title={ask.engine === "codex" && s.type === "setMode" ? "Stops asking for edits inside this folder" : "Stops asking for this in this chat"}
-            onClick={() => onAnswer({ behavior: "allow", updatedInput: ask.input, updatedPermissions: [{ ...s, destination: "session" }] })}
+            onClick={() => allow({ updatedPermissions: [{ ...s, destination: "session" }] })}
           >
             {RULE_LABEL[str(s.type)]}
           </button>
