@@ -4057,7 +4057,7 @@ mod local_turn_tests {
     }
 }
 
-const CLAUDE_CODE_FILES: &[&str] = &[".mcp.json", ".claude/settings.json", ".claude/settings.local.json", ".claude/skills", ".claude/commands", ".claude/agents"];
+const CLAUDE_CODE_FILES: &[&str] = &[".mcp.json", ".claude/settings.json", ".claude/settings.local.json", ".claude/skills", ".claude/commands", ".claude/agents", ".claude/workflows", ".claude/scheduled_tasks.json"];
 const CODEX_FILES: &[&str] = &[".codex"];
 
 fn folder_runs_code(cwd: &std::path::Path, files: &[&str]) -> bool {
