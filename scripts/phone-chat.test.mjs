@@ -37,6 +37,9 @@ test("a card on the phone hides nothing", () => {
   assert.equal(card("Edit", { changes: [{ path: ["/a"], kind: "add", diff: "+b", mode: "0777" }] }).detail, '[\n  "/a"\n]\nNew file\nmode: 0777\n+b');
   assert.match(card("Bash", { command: "curl https://ex\u0430mple.com" }).detail, /ex\\u\{430\}mple/);
   assert.match(card("WebFetch", { url: "https://\u0430\u0440\u0440.com" }).detail, /https:\/\/\\u\{430\}\\u\{440\}/);
+  for (const host of ["-d @x \u0441\u043e\u0441\u043e.com", "me@\u0441\u043e\u0441\u043e.com:", "https:/\u0441\u043e\u0441\u043e.com", "https:\\\\\u0441\u043e\u0441\u043e.com", "https://\ua4da\ua4f3.com", "https://\u2c9f\u2ca3.com", "\u2c9f\u2ca3.com", "https://\u1d04\u1d0f.com", "g\u0131thub.com", "https://example.com\u2215x.example.org"])
+    assert.doesNotMatch(card("Bash", { command: `curl ${host}` }).detail, /[^\0-\x7f]/);
+  assert.match(card("Edit", { file_path: "a.js", old_string: "x", new_string: 'console.log("\u041f\u0440\u0438\u0432\u0435\u0442")' }).detail, /\u041f\u0440\u0438\u0432\u0435\u0442/);
   assert.match(card("Bash", { command: "\uff52\uff4d -r \u{1d5ba} \u0261it \u212ail" }).detail, /^\\u\{ff52\}\\u\{ff4d\} -r \\u\{1d5ba\} \\u\{261\}it \\u\{212a\}il\n/);
   assert.match(card("Write", { file_path: "a", content: "10 m² ™ 你好，世界 ①" }).detail, /10 m² ™ 你好，世界 ①/);
   assert.match(card("Write", { file_path: "a", content: "Привет" }).detail, /Привет/);

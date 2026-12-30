@@ -8,15 +8,21 @@ export interface PhoneCard extends Omit<PanelCard, "always"> { note: string; raw
 export interface PhoneMessage { i: number; role: "user" | "assistant"; text: string; at: number; req?: string; files?: string }
 
 const PAGE = 20;
-const OTHER_LETTERS = /[\p{Script=Cyrillic}\p{Script=Greek}\p{Script=Armenian}\p{Script=Cherokee}]/u;
+const OTHER_LETTERS = /[\p{Script=Cyrillic}\p{Script=Greek}\p{Script=Armenian}\p{Script=Cherokee}\p{Script=Coptic}]/u;
 const code = (letter: string) => `\\u{${letter.codePointAt(0)!.toString(16)}}`;
 const showOthers = (text: string) => text.replace(new RegExp(OTHER_LETTERS, "gu"), code);
+const showForeign = (text: string) => text.replace(/[^\0-\x7f]/gu, code);
 
-const ALIKE = /[\u0251\u0261\u0400-\u{10FFFF}]/gu;
-const showAlike = (text: string) => text.replace(ALIKE, letter => /[\u0251\u0261]/.test(letter) || /^[\p{L}\p{Nd}]$/u.test(letter) && /^[a-z0-9]$/i.test(letter.normalize("NFKC")) ? code(letter) : letter);
+const ODD = /[\u0251\u0261\u0262\u026A\u0274\u0280\u028F\u0299\u029C\u029F\u1D00-\u1D2B\u2044\u2215\u29F8\uA4D0-\uA4FF\uA730\uA731\uFF0E\uFF0F]/;
+const ALIKE = /[\u0250-\u{10FFFF}]/gu;
+const showAlike = (text: string) => text.replace(ALIKE, letter => ODD.test(letter) || /^[\p{L}\p{Nd}]$/u.test(letter) && /^[a-z0-9]$/i.test(letter.normalize("NFKC")) ? code(letter) : letter);
 
-export const withoutLookalikes = (text: string) => showAlike(text)
-  .replace(/(:\/\/)([^\s/?#]+)/g, (_, start, host) => start + showOthers(host))
+const SCHEME_HOST = /((?::\/\/|:\\\\|\b(?:https?|wss?|ftp|git|ssh):[/\\])[/\\]*)([^\s/\\?#]+)/gi;
+const HOSTLIKE = /[\p{L}\p{M}\p{N}_.@:-]+/gu;
+
+export const withoutLookalikes = (text: string, joined = HOSTLIKE) => showAlike(text)
+  .replace(SCHEME_HOST, (_, start, host) => start + showForeign(host))
+  .replace(joined, part => /[.@:]/.test(part) && /[a-z]/i.test(part) ? showOthers(part).replace(/\u0131/g, code) : part)
   .replace(/[\p{L}\p{M}\p{N}_]+/gu, word => /\p{Script=Latin}/u.test(word) ? showOthers(word) : word);
 
 export const rawOf = (ask: ToolAsk, folder?: string | null) => JSON.stringify([ask.tool, ask.input, ask.folder ?? folder ?? null]);
@@ -25,7 +31,7 @@ export function phoneCardOf(ask: ToolAsk, id: string, folder?: string | null): P
   const { always: _, ...card } = cardOf(ask, id, folder);
   const raw = rawOf(ask, folder);
   if (card.kind === "question") return { ...card, note: "", raw };
-  const safe = (text: string) => withoutLookalikes(plainText(text));
+  const safe = (text: string) => withoutLookalikes(plainText(text), card.kind === "command" ? /\S+/g : undefined);
   const detail = safe(detailOf(ask, card.kind, folder, true));
   const note = card.kind === "command" ? safe(str(ask.input.description)) : "";
   const here = !!detail.trim() && !ask.grantRoot && !ask.moreRights && !ask.incomplete && detail.length + note.length <= MAX_DETAIL;
