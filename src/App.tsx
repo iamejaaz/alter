@@ -2964,7 +2964,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
           const empty: Message[] = [{ role: "assistant", content: "" }];
           const history = destination.messages.slice(0, restore.start + 1);
           if (stage === "reset") {
-            updateConversation(convId!, c => ({ ...c, messages: [...history, ...empty] }));
+            updateConversation(convId!, c => ({ ...c, messages: [...history, ...c.messages.slice(history.length).filter(m => m.peer), ...empty] }));
           } else if (stage === "truncated") {
             rebuilding = { ...destination, messages: empty };
           } else if (rebuilding) {
@@ -2977,7 +2977,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
             const received = new Set(replay.map(m => m.followUpId).filter(Boolean));
             rebuilding = undefined;
             updateConversation(convId!, c => ({
-              ...c, messages: [...history, ...merged], followUps: c.followUps?.filter(f => !received.has(f.id)),
+              ...c, messages: [...history, ...merged.slice(0, -1), ...c.messages.slice(history.length).filter(m => m.peer && !saved.some(s => s.peer?.msgId === m.peer!.msgId)), ...merged.slice(-1)], followUps: c.followUps?.filter(f => !received.has(f.id)),
             }));
             setConvInfo(convId!, "Reconnected using saved history. Some steps during the disconnect may be missing.");
           }
