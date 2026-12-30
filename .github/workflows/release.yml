@@ -187,10 +187,15 @@ jobs:
         shell: pwsh
         run: |
           $p = Start-Process -FilePath src-tauri/target/release/alter.exe -PassThru
-          Start-Sleep -Seconds 20
+          $clock = [Diagnostics.Stopwatch]::StartNew()
+          do {
+            Start-Sleep -Seconds 1
+            if ($p.HasExited) { throw "Alter exited early with code $($p.ExitCode)" }
+            $code = curl.exe -s -m 5 -o NUL -w "%{http_code}" http://127.0.0.1:8765/
+          } while ($code -ne "401" -and $clock.Elapsed.TotalSeconds -lt 90)
+          Write-Output "Bridge answered HTTP $code after $([int]$clock.Elapsed.TotalSeconds) seconds"
+          Start-Sleep -Seconds 10
           if ($p.HasExited) { throw "Alter exited early with code $($p.ExitCode)" }
-          $code = curl.exe -s -o NUL -w "%{http_code}" http://127.0.0.1:8765/
-          Write-Output "Bridge answered HTTP $code"
           taskkill /PID $p.Id /T /F
           if ($code -ne "401") { throw "The bridge on port 8765 did not answer" }
 
