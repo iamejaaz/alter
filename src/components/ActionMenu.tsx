@@ -4,7 +4,6 @@ import "../../extension/choice.css";
 
 interface Props {
   label: string;
-  title?: string;
   options: { value: string; label: string; description?: string; disabled?: boolean; action?: boolean }[];
   onPick: (value: string) => void;
   className?: string;
@@ -18,7 +17,7 @@ export default function ActionMenu(props: Props) {
   useLayoutEffect(() => attachAlterChoice(trigger.current!, () => ({ options: latest.current.options, value: "" }), value => latest.current.onPick(value)), []);
   return (
     <span className="contents">
-      <button ref={trigger} type="button" aria-label={props.label} title={props.title ?? props.label} className={props.className}>{props.children}</button>
+      <button ref={trigger} type="button" aria-label={props.label} title={props.label} className={props.className}>{props.children}</button>
     </span>
   );
 }
