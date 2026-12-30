@@ -34,13 +34,17 @@ asset() {
 }
 
 published() {
-  local digest
+  local digest badging
   echo '{"version":0}' > "$tmp/published.json"
   release
   [[ -f "$tmp/release.json" ]] || return 0
   digest=$(asset android.json)
-  [[ -n "$digest" ]] || return 0
-  gh release download android -R "$repo" --pattern android.json --output "$tmp/published.json" --clobber
+  [[ -z "$digest" ]] || gh release download android -R "$repo" --pattern android.json --output "$tmp/published.json" --clobber
+  digest=$(asset Alter.apk)
+  [[ -n "$digest" && "$digest" != "sha256:$(field "$tmp/published.json" sha256)" ]] || return 0
+  gh release download android -R "$repo" --pattern Alter.apk --output "$tmp/published.apk" --clobber
+  badging=$("$tools/aapt2" dump badging "$tmp/published.apk")
+  printf '{"version":%s,"sha256":"%s"}\n' "$(sed -n "s/^package: .* versionCode='\([0-9]*\)'.*/\1/p" <<< "$badging")" "${digest#sha256:}" > "$tmp/published.json"
 }
 
 field() {
