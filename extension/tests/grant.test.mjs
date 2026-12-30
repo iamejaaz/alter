@@ -148,9 +148,15 @@ test("a tab that the page opened asks before its first use", async (t) => {
   const { chrome, run, tool, given, ask } = await setup(t);
   const popup = chrome.addTab({ url: `${A}/popup` });
   const own = chrome.addTab({ url: `${A}/own` });
-  const claim = (tab) => run(`claimTab({ chat: "c", panel: true, notes: [], opens: [{ url: "${A}/popup", until: Date.now() + 2000 }] }, { id: ${tab.id} }, false)`);
+  const blank = chrome.addTab({ url: "chrome://newtab/", openerTabId: 77 });
+  const moved = chrome.addTab({ url: `${B}/signin`, openerTabId: 77 });
+  const claim = (tab) => run(`claimTab({ chat: "c", panel: true, tab: 77, notes: [], opens: [{ url: "${A}/popup", until: Date.now() + 2000 }] }, { id: ${tab.id}, openerTabId: ${tab.openerTabId} }, false)`);
   await claim(own);
+  await claim(blank);
   assert.equal(given()[own.id], undefined);
+  assert.equal(given()[blank.id], undefined);
+  await claim(moved);
+  assert.equal(given()[moved.id].origin, null);
   await claim(popup);
   assert.equal(given()[popup.id].origin, null);
   void tool("read_page", { tab: popup.id });
