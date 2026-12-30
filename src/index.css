@@ -648,6 +648,12 @@ textarea.composer-text {
   container-type: inline-size;
 }
 
+@container (max-width: 500px) {
+  .composer-effort {
+    display: none;
+  }
+}
+
 @container (max-width: 440px) {
   .composer-extra {
     display: none;

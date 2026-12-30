@@ -6799,7 +6799,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
                   </button>
                 ) : null}
                 {available.length > 0 && !checkingAccount && <ChatPopover label="Model and reasoning" text={[composerModel, effortName && `${effortName} reasoning`, contextShown && `${contextNow!.pct}% of context used`].filter(Boolean).join(", ")} position="right" trigger={<>
-                  <span title={composerModel} className="max-w-[190px] truncate font-medium">{composerModel}</span><span className="composer-extra flex shrink-0 items-center gap-1.5 empty:hidden">{effortName && <span className="text-[var(--txt-faint)]">{effortName}</span>}{speed && <span className="text-[var(--txt-faint)]">{speedName}</span>}
+                  <span title={composerModel} className="max-w-[190px] truncate font-medium">{composerModel}</span><span className="composer-effort flex shrink-0 items-center gap-1.5 empty:hidden">{effortName && <span className="text-[var(--txt-faint)]">{effortName}</span>}{speed && <span className="text-[var(--txt-faint)]">{speedName}</span>}
                   {contextShown && <ContextPercent use={contextNow!} />}</span>
                   <Chevron />
                 </>}>
