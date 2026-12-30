@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { composing } from "../lib/escape";
 import { isShortcut, shortcutHint } from "../lib/shortcuts";
 import { ToolAsk } from "../lib/api";
-import { askTitle, describe, fileChanges, placeNotes, str } from "../lib/askText";
+import { askTitle, describe, fileChanges, placeNote, str } from "../lib/askText";
 import { deletesFiles, forcePushes } from "../lib/tools";
 import { IconClose } from "./Icons";
 import Markdown from "./Markdown";
@@ -99,7 +99,8 @@ function editDiff(ask: ToolAsk): Line[] | null {
   if (["Edit", "Write"].includes(ask.tool) && Array.isArray(i.changes)) {
     const changes = fileChanges(ask);
     return changes.flatMap((c) => [
-      ...(changes.length > 1 ? [{ sign: " " as const, text: c.path + (c.kind === "add" ? " (new)" : c.kind === "delete" ? " (deleted)" : ""), file: true }] : []),
+      ...(changes.length > 1 ? [c.path + (c.kind === "add" ? " (new)" : c.kind === "delete" ? " (deleted)" : ""), c.kind !== "delete" && placeNote(ask, c.to || c.path, c.path)]
+        .flatMap((text) => text ? [{ sign: " " as const, text, file: true }] : []) : []),
       ...(c.diff ? changeLines(c) : []),
     ]);
   }
@@ -196,6 +197,8 @@ function Permission({ ask, first, onAnswer }: { ask: ToolAsk; first: boolean; on
   const hint = (id: "allow" | "deny") => keys ? shortcutHint(id) : undefined;
   const edits = ["Edit", "MultiEdit", "Write", "NotebookEdit"].includes(ask.tool);
   const diff = editDiff(ask);
+  const [link] = Object.keys(ask.places ?? {});
+  const linked = link && d.detail && placeNote(ask, link, d.detail);
   const plan = ask.tool === "ExitPlanMode";
   const [allLines, setAllLines] = useState(false);
   const long = (ask.tool === "Write" || ask.engine === "codex") && !!diff && diff.length > 400;
@@ -244,7 +247,7 @@ function Permission({ ask, first, onAnswer }: { ask: ToolAsk; first: boolean; on
           <button className="underline hover:text-[var(--txt)]" onClick={() => setAllDetail(true)}>Show all</button>
         </p>
       )}
-      {placeNotes(ask).map((note) => <p key={note} className="mt-1 shrink-0 break-words text-sm text-[var(--txt)]">{note}</p>)}
+      {linked && <p className="mt-1 shrink-0 break-words text-sm text-[var(--txt)]">{linked}</p>}
       {diff && diff.length > 0 && <Diff lines={long && !allLines ? diff.slice(0, 400) : diff} />}
       {long && !allLines && (
         <p className="mt-1 flex items-center gap-2 text-xs text-[var(--txt-dim)]">
