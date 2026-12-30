@@ -4064,7 +4064,8 @@ fn folder_runs_code(cwd: &std::path::Path, files: &[&str]) -> bool {
     let home = std::path::PathBuf::from(std::env::var("HOME").unwrap_or_default());
     let real_home = home.canonicalize().unwrap_or_else(|_| home.clone());
     let main = main_checkout(cwd);
-    cwd.ancestors().chain(main.iter().flat_map(|dir| dir.ancestors())).filter(|dir| *dir != home && *dir != real_home).any(|dir| files.iter().any(|file| dir.join(file).exists()))
+    let real = cwd.canonicalize().unwrap_or_else(|_| cwd.to_path_buf());
+    cwd.ancestors().chain(real.ancestors()).chain(main.iter().flat_map(|dir| dir.ancestors())).filter(|dir| *dir != home && *dir != real_home).any(|dir| files.iter().any(|file| dir.join(file).exists()))
 }
 
 fn main_checkout(cwd: &std::path::Path) -> Option<std::path::PathBuf> {
@@ -4210,6 +4211,13 @@ fn project_settings_need_trust_once_per_folder() {
         std::fs::create_dir_all(repo.join(folder)).unwrap();
         assert!(folder_runs_code(&repo.join("src"), CLAUDE_CODE_FILES));
         std::fs::remove_dir(repo.join(folder)).unwrap();
+    }
+    #[cfg(unix)]
+    {
+        std::fs::create_dir_all(repo.join("packages/app")).unwrap();
+        std::fs::create_dir_all(repo.join("packages/.claude/skills")).unwrap();
+        std::os::unix::fs::symlink("packages/app", repo.join("app")).unwrap();
+        assert!(folder_runs_code(&repo.join("app"), CLAUDE_CODE_FILES));
     }
     std::fs::create_dir_all(repo.join(".codex")).unwrap();
     assert!(!folder_runs_code(&repo.join("src"), CLAUDE_CODE_FILES));
