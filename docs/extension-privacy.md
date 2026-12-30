@@ -2,7 +2,7 @@
 
 Last changed: 30 December 2026
 
-The Alter extension lets you chat with the Alter desktop app beside a web page. It has no server of its own. What it reads goes to the Alter app on your computer, and the app sends it to the AI provider you chose. The extension sends nothing to its developer.
+The Alter extension lets you chat with the Alter desktop app beside a web page. It has no server of its own. Before it connects to the app, it says what it reads and asks you to agree. What it reads goes to the Alter app on your computer, and the app sends it to the AI provider you chose. The extension sends nothing to its developer.
 
 ## What it reads, and when
 
@@ -16,13 +16,13 @@ The line above the message box shows which page goes with your message. Click ×
 
 **When a chat works in a tab:**
 
-- the text, links and controls of the page, with the values in its fields. Values of password fields are left out. Card details and one time codes can be included when they are on that page
-- pictures of the page
-- the title and address of the tabs the chat may use
-- console messages and network requests of that tab, when the chat asks for them. Keys, cookies, tokens and passwords are hidden where the extension recognises them, but it cannot recognise all of them
-- the result of a script the chat runs in the page. A chat in the panel asks you before each script. For a chat in the app window it depends on its mode: **Ask first** asks each time, **Auto** does not ask. New chats in the app start in Auto
+- the text, links and controls of the page, with the values in its fields. Password fields are left out, and so are fields that the page marks as a password, a one time code or card details
+- pictures of the page, with everything you can see on it
+- the title and full address of the tabs the chat may use, also the part after `?` and `#`. Keys and tokens in it are hidden where the extension recognises them
+- console messages and network requests of that tab, with what was sent and what came back, when the chat asks for them. Keys, cookies, tokens and passwords are hidden where the extension recognises them, but it cannot recognise all of them
+- the result of a script the chat runs in the page. A script can read anything on the page, also a password. A chat in the panel asks you before each script. For a chat in the app window it depends on its mode: **Ask first** asks each time, **Auto** does not ask. New chats in the app start in Auto
 
-A chat can use a page you sent, a tab you shared with **Let Alter use this tab**, and tabs on sites you allowed. It can read a page you sent again until you start a new chat, leave the page out, send another page or close the tab. It also ends when you close the panel after the answer is done.
+A chat can use a page you sent, a tab you shared with **Let Alter use this tab**, and tabs on sites you allowed. When you share a tab, chats in the app window may also open other pages of that site, until you remove it in the settings of the extension. A chat can read a page you sent again until you start a new chat, leave the page out, send another page or close the tab. It also ends when you close the panel after the answer is done.
 
 This can include personal, financial or sign in information if it is on the page. Do not send a page, or let a chat use a tab, that you do not want your AI provider to see.
 
@@ -39,7 +39,7 @@ Only to answer what you ask and to do what you ask for in your tabs.
 - **The Alter app on your computer.** The extension talks to it at `127.0.0.1:8765`, an address that does not leave your computer. When you connect, it also sends the name of your browser, a random id for it and the id of the extension.
 - **The AI provider you chose in the app.** The app sends it your messages, the page and what the chat read. The privacy policy of that provider applies. With a model that runs on your computer, this step stays there.
 - **Tools you let a chat use**, such as a web search or a connector, get what the chat gives them.
-- **The websites themselves** get what a chat types or clicks there. The panel loads the icon of the page from the address the site gives.
+- **The websites themselves** get what a chat types or clicks there, and the files a chat puts in a file field. Alter asks before each upload, except when a chat in the app window is in **Auto**. The panel loads the icon of the page from the address the site gives.
 
 Your data is not sold. It is not used for ads, for profiles or to decide about credit or loans. The developer does not receive it and cannot read it.
 

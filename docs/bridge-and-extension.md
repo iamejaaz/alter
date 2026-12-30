@@ -99,7 +99,7 @@ Claude Code, Codex and API chats get these tools while **Settings â†’ General â†
 | Tools | What they do |
 | --- | --- |
 | `tabs_list`, `tab_open`, `tab_close`, `navigate` | List, open, close and move tabs. With `browser` the chat picks one of several connected browsers by name. A chat can use tabs it opened and tabs you shared, and can only close tabs it opened. To share a tab, right click its page and choose **Let Alter use this tab**. `navigate` and `tab_close` stop when the page holds typed text that is not saved, unless the chat passes `force` |
-| `read_page`, `page_text`, `find` | Read the page with a `[ref]` for each control, its plain text, or search it. Frames inside the page are read when their site is allowed |
+| `read_page`, `page_text`, `find` | Read the page with a `[ref]` for each control, its plain text, or search it. Frames inside the page are read when their site is allowed. The value of a password field, and of a field that the page marks as a password, card details or a one time code, is not shown |
 | `click`, `hover`, `drag`, `scroll`, `scroll_to` | Act on a ref, or on a point of the last screenshot. A ref that is covered, disabled or now shows something else is refused with the reason |
 | `type`, `press_key`, `set_value` | Type, press key combinations, and set lists, checkboxes, dates and sliders. Copy, cut and paste keys are refused so your clipboard is left alone |
 | `upload_file` | Put files into a file field. Only files in the chat folder or attached to a chat, up to 20 MB. In Auto also other files, never ones that hold keys or passwords, hidden files in your home folder, or files that apps keep in `Library` |
