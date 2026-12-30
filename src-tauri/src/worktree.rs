@@ -97,9 +97,15 @@ fn remote_branch(cwd: &Path, from: &str) -> Option<(String, String)> {
     Some((remote.to_owned(), rest[remote.len() + 1..].to_owned()))
 }
 
+fn head(cwd: &Path) -> Result<String, String> {
+    git(cwd, &["rev-parse", "--verify", "HEAD"]).map_err(|e| {
+        if e.contains("Needed a single revision") { "This repository has no commits yet. Make a first commit, then try again.".into() } else { e }
+    })
+}
+
 fn starting_commit(cwd: &Path, from: Option<&str>) -> Result<String, String> {
     let Some(from) = from else {
-        return git(cwd, &["rev-parse", "--verify", "HEAD"]);
+        return head(cwd);
     };
     let known = ["refs/heads/", "refs/remotes/"].iter().any(|root| from.starts_with(root));
     if !known || git(cwd, &["check-ref-format", from]).is_err() {
@@ -242,7 +248,7 @@ fn default_branches(cwd: &Path) -> Vec<String> {
 }
 
 fn starts(cwd: &Path) -> Result<Starts, String> {
-    git(cwd, &["rev-parse", "--verify", "HEAD"]).map_err(|_| "This repository has no commits yet.")?;
+    head(cwd)?;
     let listed = git(cwd, &["for-each-ref", "--sort=-committerdate", "--count=80", "--format=%(refname)|%(symref)", "refs/heads", "refs/remotes"])?;
     let latest: Vec<String> = default_branches(cwd).into_iter().filter(|name| name.starts_with("refs/remotes/")).collect();
     Ok(Starts {
@@ -297,6 +303,11 @@ fn worktree_tasks_start_at_head_and_keep_unfinished_files() {
     fs::create_dir(repo.join("untracked")).unwrap();
     assert!(create(&repo.join("untracked"), &base, &Start::default()).is_err());
     assert!(!base.exists());
+    let empty = dir.path().join("empty");
+    fs::create_dir(&empty).unwrap();
+    git(&empty, &["init", "-q"]).unwrap();
+    assert!(create(&empty, &base, &Start::default()).unwrap_err().contains("no commits yet"));
+    assert!(starts(&empty).err().unwrap().contains("no commits yet"));
     let (one, branch) = create(&subdir, &base, &Start::default()).unwrap();
     let first = Path::new(&one);
     assert_eq!(git(first, &["branch", "--show-current"]).unwrap(), branch);
