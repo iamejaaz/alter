@@ -146,7 +146,7 @@ fn output(mut cmd: std::process::Command, input: Vec<u8>, until: Instant) -> Res
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()
-        .map_err(|e| format!("Could not run Git: {e}"))?;
+        .map_err(crate::worktree::not_run)?;
     let pid = child.id();
     let (done, timer) = mpsc::channel::<()>();
     let slow = Arc::new(AtomicBool::new(false));

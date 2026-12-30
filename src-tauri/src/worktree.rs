@@ -17,6 +17,13 @@ pub(super) fn command(cwd: &Path) -> Command {
     command
 }
 
+pub(super) fn not_run(error: std::io::Error) -> String {
+    if error.kind() == std::io::ErrorKind::NotFound && crate::local_cli::find("git").is_none() {
+        return "Could not run Git, because it is not installed on this computer. Install it from git-scm.com, then try again.".into();
+    }
+    format!("Could not run Git: {error}")
+}
+
 pub(super) fn git(cwd: &Path, args: &[&str]) -> Result<String, String> {
     let child = command(cwd)
         .args(args)
@@ -24,7 +31,7 @@ pub(super) fn git(cwd: &Path, args: &[&str]) -> Result<String, String> {
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()
-        .map_err(|error| format!("Could not run Git: {error}"))?;
+        .map_err(not_run)?;
     #[cfg(not(test))]
     crate::children::track(child.id());
     let out = child.wait_with_output().map_err(|e| e.to_string())?;
@@ -118,7 +125,7 @@ fn starting_commit(cwd: &Path, from: Option<&str>) -> Result<String, String> {
             .env("SSH_ASKPASS_REQUIRE", "never")
             .args(["-c", "gc.auto=0", "-c", "maintenance.auto=false"])
             .args(["fetch", "--quiet", "--no-tags", "--no-recurse-submodules", "--", &remote, &refspec]);
-        let out = crate::run_within(&mut fetch, 120).map_err(|e| format!("Could not run Git: {e}"))?;
+        let out = crate::run_within(&mut fetch, 120).map_err(not_run)?;
         if !out.status.success() {
             let text = String::from_utf8_lossy(&out.stderr);
             let why = text.trim().lines().last().unwrap_or("It took too long.");

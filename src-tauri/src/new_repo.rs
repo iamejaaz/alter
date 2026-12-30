@@ -78,7 +78,7 @@ fn clone(id: &str, url: &str, parent: &str, name: &str, mut progress: impl FnMut
         .args(["-c", "protocol.ext.allow=never", "clone", "--progress", "--no-recurse-submodules", "--"])
         .arg(url)
         .arg(&part.0);
-    let mut child = cmd.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::piped()).spawn().map_err(|e| format!("Could not run Git: {e}"))?;
+    let mut child = cmd.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::piped()).spawn().map_err(crate::worktree::not_run)?;
     let pid = child.id();
     #[cfg(not(test))]
     crate::children::track(pid);
