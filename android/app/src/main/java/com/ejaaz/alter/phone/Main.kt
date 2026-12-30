@@ -371,7 +371,7 @@ class Main : Activity() {
         private val handler = Handler(Looper.getMainLooper())
         private val forget = Runnable { Store.lock(); now?.home() }
         private var left = 0L
-        private var lastChat: String? = null
+        var lastChat: String? = null
         private const val LIGHT = WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS or WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS
     }
 }

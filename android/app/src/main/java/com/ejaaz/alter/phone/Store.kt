@@ -344,6 +344,7 @@ object Store {
         chats.deleteRecursively()
         Keys.wipe()
         Push.clear(context)
+        Main.lastChat = null
         Main.now?.home()
         changed()
     }
