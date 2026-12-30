@@ -329,7 +329,7 @@ const DELETES = [
   ...(IS_WINDOWS ? [new RegExp(WINDOWS_DELETE + String.raw`\s`, "i")] : []),
 ];
 
-const RUNS_LATER = /(?:^|[/=])(?:\.(?:zshrc|zshenv|zprofile|zlogin|zlogout|bashrc|bash_profile|bash_login|bash_logout|profile|kshrc|cshrc|tcshrc|gitconfig|ssh)|\.git\/(?:.*\/)?(?:hooks|config)|\.config\/(?:fish|git|autostart|systemd)|\.claude\/(?:hooks|settings[\w.]*\.json)|LaunchAgents|LaunchDaemons|Programs\/Startup|(?:Microsoft\.\w+_)?profile\.ps1|\$PROFILE)(?![\w.-])/i;
+const RUNS_LATER = /(?:^|[/=])(?:\.(?:zshrc|zshenv|zprofile|zlogin|zlogout|bashrc|bash_profile|bash_login|bash_logout|bash_aliases|profile|kshrc|cshrc|tcshrc|gitconfig|ssh|envrc|husky|mcp\.json)|\.codex\/(?:config\.toml|hooks|rules)|\.git\/(?:.*\/)?(?:hooks|config)|\.config\/(?:fish|git|autostart|systemd)|\.claude\/(?:hooks|settings[\w.]*\.json)|LaunchAgents|LaunchDaemons|Programs\/Startup|(?:Microsoft\.\w+_)?profile\.ps1|\$PROFILE)(?![\w.-])/i;
 
 export function runsLater(path: string): boolean {
   let flat = path.replace(/\\/g, "/").replace(/\/(?:\.?\/)+/g, "/");
