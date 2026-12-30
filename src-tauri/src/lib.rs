@@ -4351,6 +4351,7 @@ async fn run_claude<R: tauri::Runtime>(
                 && p.model == model && p.cwd == cwd && p.effort == effort && p.fast == fast && p.perm == perm && p.chrome == chrome && p.mcp == mcp_key && p.setup == setup_key && p.api_key == api_key && p.alter_profile == alter_profile
                 && p.signins == signins
                 && !(p.untrusted && trusted_now(&cwd))
+                && (p.untrusted || limits.is_some() || perm.starts_with("review-") || cwd.is_empty() || trust_settled(&cwd))
         }
         None => false,
     };
