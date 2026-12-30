@@ -202,6 +202,7 @@ fn paths(bytes: &[u8]) -> BTreeSet<String> {
         .collect()
 }
 
+#[derive(Clone)]
 struct Git<'a> {
     folder: &'a Path,
     dir: PathBuf,
@@ -689,7 +690,15 @@ fn inside(folder: &Path, path: &Path) -> bool {
     parent.is_some()
 }
 
-fn put_back(git: &Git, change: &Change, seen: &Stamp) -> Result<(), String> {
+fn old_text(git: &Git, change: &Change) -> Result<Vec<u8>, String> {
+    let Some(before) = &change.before else { return Ok(Vec::new()) };
+    if before.mode == "120000" {
+        return git.run(&["cat-file", "blob", &before.sha], Vec::new());
+    }
+    git.run(&["cat-file", "--filters", &format!("--path={}", path_name(&git.prefix.join(&change.path))), &before.sha], Vec::new())
+}
+
+fn put_back(git: &Git, change: &Change, seen: &Stamp, text: Result<Vec<u8>, String>) -> Result<(), String> {
     let path = git.folder.join(&change.path);
     if !inside(git.folder, &path) {
         return Err(CHANGED.into());
@@ -712,15 +721,10 @@ fn put_back(git: &Git, change: &Change, seen: &Stamp) -> Result<(), String> {
     if old.as_ref().is_some_and(|p| p.readonly()) {
         return Err("it is read-only".into());
     }
-    let link = before.mode == "120000";
-    let bytes = if link {
-        git.run(&["cat-file", "blob", &before.sha], Vec::new())?
-    } else {
-        git.run(&["cat-file", "--filters", &format!("--path={}", path_name(&git.prefix.join(&change.path))), &before.sha], Vec::new())?
-    };
+    let bytes = text?;
     let parent = path.parent().ok_or(CHANGED)?;
     fs::create_dir_all(parent).map_err(|e| e.to_string())?;
-    if link {
+    if before.mode == "120000" {
         #[cfg(unix)]
         {
             use std::os::unix::ffi::OsStrExt;
@@ -805,7 +809,8 @@ fn restore(base: &Path, chat: &str, sources: Vec<Point>, file: Option<&str>) -> 
             return Err(error);
         }
     };
-    for (((part, point), (mut git, current)), seen) in parts.iter().zip(&opened).zip(ready).zip(&seen) {
+    for (((part, point), (git, current)), seen) in parts.iter().zip(&opened).zip(ready).zip(&seen) {
+        let mut wanted = Vec::new();
         for (change, seen) in part.wanted.iter().zip(seen) {
             let shown = point.shown(&change.path);
             let is = current.get(&change.path);
@@ -818,11 +823,20 @@ fn restore(base: &Path, chat: &str, sources: Vec<Point>, file: Option<&str>) -> 
                 continue;
             }
             let owner = sources.iter().find(|p| p.folder == part.folder && p.files.iter().any(|f| f.path == change.path)).unwrap_or(first);
-            git.dir = chat_dir.join(&owner.id);
-            git.until = Instant::now() + Duration::from_secs(120);
-            match put_back(&git, change, seen) {
-                Ok(()) => done.files.push(shown),
-                Err(why) => done.left.push((shown, why)),
+            wanted.push((change, seen, shown, chat_dir.join(&owner.id)));
+        }
+        let rules = |change: &Change| change.before.is_none() || Path::new(&change.path).file_name().is_some_and(|n| n == ".gitattributes");
+        wanted.sort_by_key(|w| (w.0.before.is_some(), !rules(w.0)));
+        let (first, rest) = wanted.split_at(wanted.partition_point(|w| rules(w.0)));
+        for some in first.chunks(32).chain(rest.chunks(32)) {
+            let texts = each(some, |(change, _, _, dir)| {
+                old_text(&Git { dir: dir.clone(), until: Instant::now() + Duration::from_secs(120), ..git.clone() }, change)
+            });
+            for ((change, seen, shown, _), text) in some.iter().zip(texts) {
+                match put_back(&git, change, seen, text) {
+                    Ok(()) => done.files.push(shown.clone()),
+                    Err(why) => done.left.push((shown.clone(), why)),
+                }
             }
         }
     }
@@ -1426,6 +1440,21 @@ mod tests {
         });
         assert!(lab.finish("chat", &next).files.is_empty());
         assert!(turns(&lab.base, "chat")[0].restore);
+    }
+
+    #[test]
+    fn line_endings_come_back_when_their_rules_do() {
+        let lab = Lab::new();
+        put(lab.repo.join("a/.gitattributes"), "*.txt text eol=crlf\n");
+        put(lab.repo.join("a/1.txt"), "one\r\n");
+        put(lab.repo.join("a/2.txt"), "two\r\n");
+        commit(&lab.repo);
+        let id = lab.start("chat");
+        fs::remove_dir_all(lab.repo.join("a")).unwrap();
+        put(lab.repo.join("a"), "a file now");
+        lab.finish("chat", &id);
+        assert_eq!(lab.undo("chat", &id).files.len(), 4);
+        assert_eq!((lab.text("a/1.txt"), lab.text("a/2.txt")), ("one\r\n".into(), "two\r\n".into()));
     }
 
     #[test]
