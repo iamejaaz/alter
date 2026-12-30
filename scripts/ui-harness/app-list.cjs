@@ -104,6 +104,7 @@ const shots = process.env.ALTER_APPS_SHOTS;
       await ui.page.waitForFunction(() => JSON.parse(localStorage.getItem("alter.settings")).connectors?.length === 1);
       const [added] = await ui.connectors();
       assert.deepEqual({ ...added, id: "" }, { id: "", name: "Notion", kind: "url", url: "https://mcp.notion.com/mcp", enabled: true });
+      await ui.page.evaluate(() => new Promise((done) => requestAnimationFrame(() => setTimeout(done))));
       const box = ui.page.getByLabel("Message Alter", { exact: true });
       await box.fill("Find my notes");
       await box.press("Enter");
