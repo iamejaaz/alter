@@ -72,21 +72,21 @@ export function useApps(connectors: Connector[], change: (edit: (list: Connector
     return servers;
   }, []);
   useEffect(() => void loadCodexServers(), [loadCodexServers]);
+  const add = useCallback((name: string) => void loadCodexServers().then((codex) => changeRef.current((list) => {
+    const added = APPS.map((app) => connectorFor(app, list, codex)).find((c) => connectorKey(c.name) === name);
+    if (!added) return list;
+    return list.some((c) => c.id === added.id) ? list.map((c) => (c.id === added.id ? added : c)) : [...list, added];
+  })), [loadCodexServers]);
   useEffect(() => {
     let stop: (() => void) | undefined;
     let gone = false;
     void listen<AppSignin & { signedIn: boolean }>("alter://app-signin", ({ payload }) => {
       if (gone) return;
       put(payload);
-      if (!payload.signedIn) return;
-      void loadCodexServers().then((codex) => changeRef.current((list) => {
-        const added = APPS.map((app) => connectorFor(app, list, codex)).find((c) => connectorKey(c.name) === payload.app);
-        if (!added) return list;
-        return list.some((c) => c.id === added.id) ? list.map((c) => (c.id === added.id ? added : c)) : [...list, added];
-      }));
+      if (payload.signedIn) add(payload.app);
     }).then((un) => (gone ? un() : (stop = un))).catch(() => {});
     return () => { gone = true; stop?.(); };
-  }, [put, loadCodexServers]);
+  }, [put, add]);
 
   const keyOf = (app: App) => connectorKey(connectorFor(app, connectors, codexServers).name);
   const signin = (app: App, login: Login): AppSignin | undefined => signins[rowKey(keyOf(app), login)];
@@ -103,7 +103,10 @@ export function useApps(connectors: Connector[], change: (edit: (list: Connector
       for (const row of rows ?? []) {
         const key = rowKey(row.app, row);
         const last = latest.current[key];
-        if (!heard.current.has(key) && (row.state !== "checking" || !last || last.state === "waiting")) put(row);
+        if (!heard.current.has(key) && (row.state !== "checking" || !last || last.state === "waiting")) {
+          put(row);
+          if (row.state === "connected" && last?.state === "waiting") add(row.app);
+        }
       }
     }).catch(() => {});
   };
