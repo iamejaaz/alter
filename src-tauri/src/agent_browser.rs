@@ -351,8 +351,15 @@ pub fn stop_headless() {
     }
 }
 
-#[tauri::command]
+static START: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+fn start_lock() -> std::sync::MutexGuard<'static, ()> {
+    START.lock().unwrap_or_else(|err| err.into_inner())
+}
+
+#[tauri::command(async)]
 pub fn agent_browser_close(app: tauri::AppHandle) {
+    let _lock = start_lock();
     if !crate::updater::busy(&app) {
         stop_headless();
     }
@@ -393,8 +400,7 @@ pub fn started() -> Result<Arc<Link>, String> {
 }
 
 pub fn ensure<R: tauri::Runtime>(app: &tauri::AppHandle<R>, front: bool) -> Result<(), String> {
-    static START: std::sync::Mutex<()> = std::sync::Mutex::new(());
-    let _lock = START.lock().unwrap_or_else(|err| err.into_inner());
+    let _lock = start_lock();
     touch();
     if is_up() {
         if !front {
