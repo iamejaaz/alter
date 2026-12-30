@@ -321,17 +321,10 @@ class ChatScreen(app: Main, val chat: String) : Screen(app) {
         if (!t.running) stopping = ""
         val next = if (t.loaded || Store.outs.any { it.chat == chat }) lines(t) else emptyList()
         if (next != lines) {
-            var key = ""
-            var top = 0
-            if (!stuck && lines.isNotEmpty()) {
-                val first = (0 until list.childCount).firstOrNull { n -> lines.getOrNull(list.firstVisiblePosition + n).let { it != null && it !is Line.Older && (list.isInTouchMode || able(it)) } } ?: 0
-                key = lines.getOrNull(list.firstVisiblePosition + first)?.key ?: ""
-                top = list.getChildAt(first)?.top ?: 0
-            }
+            val spot = if (stuck) null else spot(next)
             lines = next
             adapter.notifyDataSetChanged()
-            if (stuck) bottom()
-            else if (key.isNotEmpty()) next.indexOfFirst { it.key == key }.let { if (it >= 0) list.setSelectionFromTop(it, top - list.paddingTop) }
+            if (stuck) bottom() else spot?.let { (p, row) -> list.setSelectionFromTop(p, row.top - list.paddingTop) }
         }
         val empty = when {
             lines.size > 1 -> ""
@@ -353,6 +346,15 @@ class ChatScreen(app: Main, val chat: String) : Screen(app) {
         cards(t)
         fit()
         buttons()
+    }
+
+    private fun spot(next: List<Line>): Pair<Int, View>? {
+        val places = HashMap<String, Int>()
+        next.forEachIndexed { p, l -> if (l !is Line.Older && l !is Line.Day) places[l.key] = p }
+        return (0 until list.childCount).firstNotNullOfOrNull { n ->
+            val line = lines.getOrNull(list.firstVisiblePosition + n)?.takeIf { list.isInTouchMode || able(it) }
+            places[line?.key]?.let { it to list.getChildAt(n) }
+        }
     }
 
     private fun cards(t: Talk) {
