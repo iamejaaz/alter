@@ -289,8 +289,14 @@ class Inline(private val look: Look) {
 
     private fun link(out: SpannableStringBuilder, s: String, i: Int, end: Int, depth: Int, missing: HashMap<String, Int>): Int {
         if (depth >= DEPTH) return 0
-        val close = find(s, "](", i + 1, end, missing)
-        if (close < 0 || close - i > 2000) return 0
+        if (find(s, "](", i + 1, end, missing) < 0) return 0
+        var close = i + 1
+        var inner = 1
+        while (close < end && close - i <= 1000) {
+            if (s[close] == '\\') close++ else if (s[close] == '[') inner++ else if (s[close] == ']' && --inner == 0) break
+            close++
+        }
+        if (inner != 0 || close + 1 >= end || s[close + 1] != '(') return 0
         var open = 1
         var at = close + 2
         while (at < end && at - close < 4000) {
