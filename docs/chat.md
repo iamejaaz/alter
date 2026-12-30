@@ -516,7 +516,7 @@ A paste of 32,000 to 200,000 characters becomes a text file above the message bo
 
 Images can be PNG, JPEG, WebP or GIF, and an SVG is attached as text. Alter turns other photos, such as HEIC, and images over 8 MB into a JPEG of at most 2560 pixels on the long side. HEIC needs a system that can show it, which macOS can. Images are saved to disk under the app data folder, PDFs and text files are read in.
 
-Any other file works too, up to 2 GB: ZIP, Excel, Word, video, a PDF over 50 MB or without readable text, or a photo that cannot be turned into a JPEG. Alter copies it to `attached-files` in the app data folder and gives the agent the path of the copy. Your own file stays as it is. Deleting the chat deletes the copy, unless the copy was changed or other files were saved next to it.
+Any other file works too, up to 2 GB: ZIP, Excel, Word, video, a PDF over 50 MB or without readable text, or a photo that cannot be turned into a JPEG. Alter copies it to `attached-files` in the app data folder and gives the agent the path of the copy. Your own file stays as it is. The copy is deleted with the chat, and also when an edit or a removed queued message leaves no message with the file. A copy that was changed, or that has other files saved next to it, stays.
 
 Choose **+** and **Attach a folder** to give the agent the path of another folder. Nothing is copied and the chat keeps its own working folder. A folder you drop or paste cannot be attached, because the window does not get its path.
 

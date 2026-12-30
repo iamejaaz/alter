@@ -208,6 +208,8 @@ const undoRetry = (c: Conversation): Conversation => {
     handoffDone, taskSnapshot, plan, lastTokens, httpUsage, claudeSessionId, claudeAlterProfile, codexThreadId, codexAlterProfile };
 };
 
+const chatFiles = (c: Conversation) => [...c.messages, ...c.queue ?? [], ...c.replaced?.messages ?? []].flatMap(m => m.attachments ?? []);
+
 const historyPageSize = 80;
 const firstPaintChars = 9000;
 const foundChars = 15000;
@@ -2681,6 +2683,9 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
       asked: restore ? c.asked : opts?.redo ? undefined : c.asked?.filter(a => a.options && !a.done),
       messages: restore ? c.messages : [...(opts?.historyOverride ?? (cut !== null ? c.messages.slice(0, cut) : c.messages)), userMsg, { role: "assistant", content: "" }],
     }));
+    const freeEdited = () => cut !== null && destination && freeFiles(destination.messages.slice(cut).flatMap(m => m.attachments ?? []),
+      convsRef.current.map(c => c.id === convId ? { ...c, messages: [...priorMessages, userMsg], replaced: undefined } : c));
+    if (!putBack) freeEdited();
 
     setScheduled(prev => prev.some(x => x.resume && x.convId === convId) ? prev.filter(x => !x.resume || x.convId !== convId) : prev);
     setConvError(convId, null);
@@ -2842,6 +2847,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
       try {
         setConvInfo(convId, await checkpoints.rewind(convId, putBack));
         updateConversation(convId, c => ({ ...c, replaced: undefined }));
+        freeEdited();
       } catch (e) {
         notStarted(`The files were not put back, so this message was not sent. ${String(e)}`);
         await endStream();
@@ -4381,15 +4387,17 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     focusComposer();
   };
 
+  const allDrafts = () => Object.entries({ ...draftsRef.current, [draftKeyRef.current]: liveDraftRef.current });
+  const draftFiles = (d: Draft & { editAt?: typeof editAt }) => [...d.attachments, ...d.editAt?.original.attachments ?? []];
+  const freeFiles = (files: Attachment[], chats: Conversation[], drafts = allDrafts().map(([, d]) => d)) => {
+    const used = new Set([...chats.flatMap(chatFiles), ...drafts.flatMap(draftFiles), ...stashedFiles()].map(a => a.id));
+    const ids = new Set(files.filter(a => a.stored && !used.has(a.id)).map(a => a.id));
+    if (ids.size && !storage.unreadChats().size) void invoke("delete_attachments", { ids: [...ids] }).catch(() => {});
+  };
   const removeAttachment = (id: string) => {
-    const removed = attachments.find((a) => a.id === id);
+    const left = attachments.filter((a) => a.id !== id);
     setAttachments((prev) => prev.filter((a) => a.id !== id));
-    if (!removed?.stored) return;
-    const has = (list?: Attachment[]) => !!list?.some((a) => a.id === id);
-    const kept = conversations.some((c) => [...c.messages, ...(c.queue ?? [])].some((m) => has(m.attachments))) ||
-      has(editAt?.original.attachments) || has(stashedFiles()) ||
-      Object.values(draftsRef.current).some((d) => has(d.attachments) || has(d.editAt?.original.attachments));
-    if (!kept && !storage.unreadChats().size) void invoke("delete_attachments", { ids: [id] }).catch(() => {});
+    freeFiles(attachments.filter((a) => a.id === id), conversations, [...Object.values(draftsRef.current), { ...liveDraftRef.current, attachments: left }]);
   };
 
   const handlePaste = (e: React.ClipboardEvent) => {
@@ -4489,17 +4497,10 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     claudeClose(id);
     checkpoints.forget(id);
     for (const c of conversations) if (c.side?.of === id && !c.side.closed) closeSide(c.id);
-    const filesIn = (c: Conversation) => [...c.messages, ...(c.queue ?? [])]
-      .flatMap((m) => m.attachments ?? [])
-      .filter((a) => a.stored)
-      .map((a) => a.id);
-    const retained = new Set(conversations.filter((c) => c.id !== id && !also.includes(c.id)).flatMap(filesIn));
-    const drafts = Object.entries({ ...draftsRef.current, [draftKeyRef.current]: liveDraftRef.current })
-      .map(([key, draft]) => ({ own: key === id || also.includes(key), files: [...draft.attachments, ...draft.editAt?.original.attachments ?? []] }));
-    for (const file of [...drafts.flatMap(d => d.own ? [] : d.files), ...stashedFiles()]) retained.add(file.id);
-    const unused = [...conversations.filter((c) => c.id === id).flatMap(filesIn), ...drafts.flatMap(d => d.own ? d.files : []).filter(a => a.stored).map(a => a.id)]
-      .filter((key) => !retained.has(key));
-    if (unused.length && !storage.unreadChats().size) void invoke("delete_attachments", { ids: [...new Set(unused)] }).catch(() => {});
+    const own = (key: string) => key === id || also.includes(key);
+    const drafts = allDrafts();
+    freeFiles([...conversations.filter((c) => c.id === id).flatMap(chatFiles), ...drafts.filter(([key]) => own(key)).flatMap(([, d]) => draftFiles(d))],
+      conversations.filter((c) => !own(c.id)), drafts.filter(([key]) => !own(key)).map(([, d]) => d));
     setStreamingIds((ids) => ids.filter((x) => x !== id));
     setScheduled((prev) => prev.filter((x) => x.convId !== id));
     setConversations((prev) => prev.filter((c) => c.id !== id));
@@ -6159,6 +6160,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
                             title="Remove"
                             onClick={() => {
                               updateConversation(activeId, (c) => ({ ...c, queueHeld: c.queue?.length === 1 && !(c.queueHeld === "stopped" && watchedChats.has(c.id)) ? undefined : c.queueHeld, queue: c.queue?.filter((_, i) => i !== k) }));
+                              freeFiles(q.attachments ?? [], conversations.map(c => c.id === activeId ? { ...c, queue: c.queue?.filter(x => x !== q) } : c));
                               focusComposer();
                             }}
                             className={compactAction}
