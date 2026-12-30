@@ -2350,6 +2350,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     place?: Place;
     chatId?: string;
     background?: boolean;
+    due?: boolean;
     parentId?: string;
     agent?: HandoffModel;
     later?: boolean;
@@ -2851,7 +2852,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
       if (autoFixPr && watchedRef.current.has(convId!) && (outcome === "failed" || (outcome === "limited" && !resumeSet))) prMonitor.setFlag(autoFixPr, { handled: [] });
       if (isLocalAgentUrl(settings.baseUrl)) receipts.current.set(convId!, runId);
       updateConversation(convId!, c => ({ ...c, activeRun: undefined, checkpoint: undefined }));
-      finishedTurn(convId!, Date.now() - startedAt, outcome, byRoutine);
+      finishedTurn(convId!, Date.now() - startedAt, outcome, byRoutine, !!opts?.due || (!!autoFixPr && outcome === "limited"));
       setInflight(convId!, false);
       setStreamingIds((ids) => ids.filter((x) => x !== convId));
       delete abortsRef.current[convId!];
@@ -4104,7 +4105,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
       if (!conv) continue;
       const peer = item.peer ?? conv.peer;
       if (peer) void sendToPeer(conv.id, peer, withQuote(item.quote, item.text));
-      else void send({ text: item.text, quote: item.quote, expand: true, targetConvId: item.convId, resumed: item.resume ? { source: "automatic", goal: item.resume.goal, corrected: item.resume.corrected, userAt: item.resume.userAt, scheduledAt: item.at } : undefined });
+      else void send({ text: item.text, quote: item.quote, expand: true, due: true, targetConvId: item.convId, resumed: item.resume ? { source: "automatic", goal: item.resume.goal, corrected: item.resume.corrected, userAt: item.resume.userAt, scheduledAt: item.at } : undefined });
     }
   };
   const runDueRoutines = useRef(async () => {});
@@ -5274,7 +5275,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
   convsRef.current = conversations;
   const settingsRef = useRef(settings);
   settingsRef.current = settings;
-  const finishedTurn = (cid: string, ms: number, outcome: TurnOutcome, byRoutine = false) => {
+  const finishedTurn = (cid: string, ms: number, outcome: TurnOutcome, byRoutine = false, alone = false) => {
     const side = convsRef.current.find(c => c.id === cid && !c.side?.closed)?.side;
     const viewing = seen(cid) || (!!side && inView(side.of));
     if (side && !viewing) updateConversation(side.of, c => ({ ...c, unread: true }));
@@ -5284,10 +5285,11 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     const run = routines.find((r) => r.id === conv?.routineId);
     const failed = outcome === "failed" || outcome === "limited" ? outcome : undefined;
     if (byRoutine && run && outcome !== "stopped" && run.failed !== failed) setRoutines(prev => prev.map(r => r.id === run.id ? { ...r, failed } : r));
+    const short = ms < 20000 && !(alone && failed);
     if (byRoutine && failed && run?.failed === failed && run.schedule?.kind === "interval") return;
     const fromPhone = !!conv?.messages.filter(m => m.role === "user" && !m.hidden).pop()?.req;
-    if (outcome !== "stopped" && (fromPhone || (!run && ms >= 20000))) tellPhone(cid, "run");
-    if (viewing || home?.muted || (run ? run.schedule?.kind === "interval" && outcome === "finished" : ms < 20000)) return;
+    if (outcome !== "stopped" && (fromPhone || (!run && !short))) tellPhone(cid, "run");
+    if (viewing || home?.muted || (run ? run.schedule?.kind === "interval" && outcome === "finished" : short)) return;
     const mins = Math.round(ms / 60000);
     if (outcome === "stopped") return;
     const body = outcome === "limited" ? "Usage limit reached. Check the chat for resume options."
