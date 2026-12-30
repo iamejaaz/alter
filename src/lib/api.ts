@@ -1180,7 +1180,8 @@ export async function codexChat(
   const ask = (ev: { id: number | string; method: string; params?: Record<string, unknown> }) => {
     const p = ev.params ?? {};
     const item = items.get(String(p.itemId ?? "")) ?? {};
-    const common = { id: String(ev.id), rpcId: ev.id, engine: "codex" as const, description: typeof p.reason === "string" ? p.reason : undefined };
+    const common = { id: String(ev.id), rpcId: ev.id, engine: "codex" as const, description: typeof p.reason === "string" ? p.reason : undefined,
+      agent: thread && p.threadId && p.threadId !== thread ? String(p.threadId) : undefined };
     if (ev.method === "item/commandExecution/requestApproval") {
       return onAsk?.({
         ...common,
@@ -1517,6 +1518,7 @@ export interface ToolAsk {
   target?: string | null;
   names?: Record<string, string> | null;
   places?: Record<string, string>;
+  agent?: string;
 }
 
 export async function withSite(convId: string, ask: ToolAsk, folder?: string | null, everyStep = false): Promise<ToolAsk> {
@@ -1797,6 +1799,7 @@ export async function claudeCodeChat(
           description: typeof r.description === "string" ? r.description : undefined,
           suggestions: Array.isArray(r.permission_suggestions) ? r.permission_suggestions : [],
           questions: r.tool_name === "AskUserQuestion" && Array.isArray(input.questions) ? input.questions : undefined,
+          agent: typeof r.agent_id === "string" ? r.agent_id : undefined,
         };
         if (onAsk) onAsk(ask);
         else void answerAsk(convId, ask, { behavior: "deny", message: "No one is available to approve this." });

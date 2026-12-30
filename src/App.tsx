@@ -5044,7 +5044,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
   const busy = streamingIds.length > 0;
   const waitsForUser = (id: string) => {
     const helpers = conversations.find(c => c.id === id)?.taskSnapshot?.tasks.filter(t => t.status === "running" && !t.backgroundTask) ?? [];
-    return !!asks[id]?.length && helpers.length <= asks[id].length;
+    return !!asks[id]?.length && helpers.every(t => asks[id].some(ask => ask.agent === t.id));
   };
   const waitingIds = streamingIds.filter(waitsForUser).sort().join(" ");
   const working = streamingIds.some(id => !waitsForUser(id));

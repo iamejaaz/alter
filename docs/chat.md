@@ -255,7 +255,7 @@ A turn has no step or time limit, for Claude Code, Codex and HTTP models alike. 
 - follows up on a promised action up to three times, and on an unfinished plan or an empty reply once. A question or request for permission waits for your answer. **Resume** appears if progress stalls again.
 - keeps partial text when a response is interrupted and asks the model to go on from there. Incomplete tool calls are discarded. After a failure, **Resume** keeps the prior steps and results in the chat. **Retry** resends a request that failed before any work appeared.
 
-On a Mac, Alter keeps the computer awake during active work, even if the display turns off or you close the window. It checks every 15 seconds and restores sleep protection if needed. Closing the lid, choosing Sleep or quitting Alter can interrupt work. Waiting for a usage limit to reset, or for your answer to a question or an approval, does not keep the Mac awake.
+On a Mac, Alter keeps the computer awake during active work, even if the display turns off or you close the window. It checks every 15 seconds and restores sleep protection if needed. Closing the lid, choosing Sleep or quitting Alter can interrupt work. Waiting for a usage limit to reset, or for your answer to a question or an approval, does not keep the Mac awake. If an agent in the same chat still works while you are asked, the Mac stays awake.
 
 ## Send later
 
