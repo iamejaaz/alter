@@ -20,6 +20,7 @@ class NewScreen(app: Main) : Screen(app) {
     private lateinit var note: TextView
     private lateinit var composer: Composer
     private var projects: Projects? = null
+    private var asked = ""
     private var asking = false
 
     override fun build(): View {
@@ -75,12 +76,14 @@ class NewScreen(app: Main) : Screen(app) {
 
     override fun shown() {
         Link.scope.launch {
-            while (projects == null && app.isTop(this@NewScreen)) {
-                if (Link.state == Link.State.UP) Link.ask("projects").ok?.let { ok ->
+            while (app.isTop(this@NewScreen)) {
+                val link = Link.nonce
+                if (link.isNotEmpty() && (link != asked || !projects?.blocked.isNullOrEmpty())) Link.ask("projects").ok?.let { ok ->
                     projects = Projects(ok.optJSONArray("projects").objects().map { it.optString("id") to it.optString("name") }, ok.word("blocked"))
+                    asked = link
                     changed()
                 }
-                delay(1000)
+                delay(if (asked == link) 4000 else 1000)
             }
         }
     }

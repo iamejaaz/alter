@@ -101,8 +101,8 @@ class Composer(app: Main, start: String, hint: String, typed: (String) -> Unit, 
     val stop: View = round(R.drawable.ic_stop, "Stop", look.bubble, look.text, stopped)
     val send: View = round(R.drawable.ic_send, "Send", look.text, look.ground, sent).apply { guarded() }
 
-    private val about = app.row(mode.at(WRAP, WRAP)).at(0, WRAP, 1f)
-    private val foot = app.row(about, stop.at(48, 48), send.at(48, 48, l = 4))
+    private val lead = app.row(mode.at(WRAP, WRAP)).at(0, WRAP, 1f)
+    private val foot = app.row(lead, stop.at(48, 48), send.at(48, 48, l = 4))
     private val box = app.column(field, foot)
     var low = true
         set(value) {
@@ -113,7 +113,7 @@ class Composer(app: Main, start: String, hint: String, typed: (String) -> Unit, 
             this.field.at(if (value) 0 else FILL, WRAP, if (value) 1f else 0f)
             this.field.pad(18, if (value) 10 else 14, 18, 4)
             foot.at(if (value) WRAP else FILL).pad(6, 0, 6, if (value) 2 else 6)
-            about.show(!value)
+            lead.show(!value)
         }
 
     init {
