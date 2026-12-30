@@ -77,12 +77,12 @@ pub fn start(page: &str, target: &str, frame: impl Fn(Value) + Send + 'static) -
     }
     let (out, queue) = channel();
     let alive = Arc::new(AtomicBool::new(true));
-    let running = alive.clone();
+    let (running, page) = (alive.clone(), target.to_owned());
     let frame: Arc<Mutex<Frame>> = Arc::new(Mutex::new(Box::new(frame)));
     let question: Arc<Mutex<Question>> = Default::default();
     let (show, asked) = (frame.clone(), question.clone());
     std::thread::spawn(move || {
-        run(socket, queue, &running, &show, &asked);
+        run(socket, queue, &page, &running, &show, &asked);
         running.store(false, Ordering::Relaxed);
     });
     let link = Link { id, target: target.to_owned(), out, alive, frame, question };
@@ -133,6 +133,7 @@ pub fn call(target: &str, method: &str, params: Value) -> Option<Result<Value, S
 fn run(
     mut socket: tungstenite::WebSocket<MaybeTlsStream<std::net::TcpStream>>,
     queue: Receiver<(Value, Option<Reply>)>,
+    target: &str,
     alive: &AtomicBool,
     frame: &Mutex<Frame>,
     question: &Mutex<Question>,
@@ -170,6 +171,13 @@ fn run(
             let short = |value: &Value| value.as_str().unwrap_or_default().chars().take(2000).collect::<String>();
             let open = json!({"kind": asked["type"], "message": short(&asked["message"]), "text": short(&asked["defaultPrompt"]), "url": short(&asked["url"])});
             waiting.clear();
+            if crate::browser::driven(target) {
+                next += 1;
+                if socket.send(Message::text(json!({"id": next, "method": "Page.handleJavaScriptDialog", "params": {"accept": false}}).to_string())).is_err() {
+                    return;
+                }
+                continue;
+            }
             question.lock().unwrap_or_else(|e| e.into_inner()).open = Some(open.clone());
             (frame.lock().unwrap_or_else(|e| e.into_inner()))(open);
         } else if message["method"] == "Page.javascriptDialogClosed" {

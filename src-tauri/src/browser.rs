@@ -82,6 +82,7 @@ fn tab(state: &BrowserState, open: bool) -> Result<HeldTab, String> {
             None if !open => return Err(NO_PAGE.into()),
             None => browser.new_tab().map_err(|e| e.to_string())?,
         };
+        cancel_questions(&tab)?;
         *guard = Some(Session { browser, tab, endpoint: shared, since: std::time::Instant::now(), used: std::time::Instant::now(), _profile: profile });
     }
     let session = guard.as_mut().unwrap();
@@ -94,27 +95,56 @@ fn page_text(tab: &Tab) -> Result<String, String> {
     Ok(crate::first_page(crate::html_to_text(&html, &tab.get_url())))
 }
 
-fn cancelling(tab: &Arc<Tab>, act: impl FnOnce() -> Result<String, String>) -> Result<String, String> {
-    let asked = Arc::new(Mutex::new(Vec::new()));
-    if tab.get_dialog().dismiss().is_ok() {
-        asked.lock().unwrap().push("The page had a question open, which was cancelled.".to_owned());
-    }
-    let (page, notes) = (tab.clone(), asked.clone());
-    let listener = tab.add_event_listener(Arc::new(move |event: &Event| {
-        let Event::PageJavascriptDialogOpening(event) = event else { return };
+struct Driven {
+    target: String,
+    busy: bool,
+    notes: Vec<String>,
+}
+
+static DRIVEN: Mutex<Option<Driven>> = Mutex::new(None);
+
+fn drive<T>(target: &str, change: impl FnOnce(&mut Driven) -> T) -> Option<T> {
+    DRIVEN.lock().unwrap_or_else(|e| e.into_inner()).as_mut().filter(|driven| driven.target == target).map(change)
+}
+
+pub(crate) fn driven(target: &str) -> bool {
+    drive(target, |_| ()).is_some()
+}
+
+pub(crate) fn user_acts(target: &str) {
+    DRIVEN.lock().unwrap_or_else(|e| e.into_inner()).take_if(|driven| driven.target == target && !driven.busy);
+}
+
+fn cancel_questions(tab: &Arc<Tab>) -> Result<(), String> {
+    let page = Arc::downgrade(tab);
+    tab.add_event_listener(Arc::new(move |event: &Event| {
+        let (Event::PageJavascriptDialogOpening(event), Some(page)) = (event, page.upgrade()) else { return };
         let kind = format!("{:?}", event.params.Type).to_lowercase();
         let message: String = event.params.message.chars().take(300).collect();
         let note = format!("The page showed a dialog ({kind}), which was {}: {message}", if kind == "alert" { "closed" } else { "cancelled" });
-        let mut notes = notes.lock().unwrap();
-        if notes.last() != Some(&note) {
-            notes.push(note);
+        let ours = drive(page.get_target_id(), |driven| {
+            if driven.notes.last() != Some(&note) && driven.notes.len() < 20 {
+                driven.notes.push(note);
+            }
+        });
+        if ours.is_some() {
+            let _ = page.get_dialog().dismiss();
         }
-        drop(notes);
-        let _ = page.get_dialog().dismiss();
-    })).map_err(|e| e.to_string())?;
+    })).map(|_| ()).map_err(|e| e.to_string())
+}
+
+fn cancelling(tab: &Arc<Tab>, act: impl FnOnce() -> Result<String, String>) -> Result<String, String> {
+    let target = tab.get_target_id();
+    let mut notes = drive(target, |driven| std::mem::take(&mut driven.notes)).unwrap_or_default();
+    if tab.get_dialog().dismiss().is_ok() {
+        notes.push("The page had a question open, which was cancelled.".to_owned());
+    }
+    *DRIVEN.lock().unwrap_or_else(|e| e.into_inner()) = Some(Driven { target: target.clone(), busy: true, notes });
     let result = act();
-    let _ = tab.remove_event_listener(&listener);
-    let notes = asked.lock().unwrap().join("\n");
+    let notes = drive(target, |driven| {
+        driven.busy = false;
+        std::mem::take(&mut driven.notes)
+    }).unwrap_or_default().join("\n");
     if notes.is_empty() {
         return result;
     }
