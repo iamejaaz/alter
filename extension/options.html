@@ -24,6 +24,8 @@
       #link p { margin: 0; color: var(--txt-dim); }
       #code { margin: 16px 0 4px; padding: 14px; border-radius: 8px; background: var(--input); text-align: center; font: 28px/1.2 ui-monospace, Menlo, Consolas, monospace; letter-spacing: .06em; }
       #connect, #different { margin-top: 14px; }
+      #link #get { margin-top: 14px; }
+      #get a { color: var(--txt); }
       details { margin-top: 16px; }
       summary { cursor: pointer; color: var(--txt-dim); }
       details .row { margin-top: 10px; }
@@ -48,6 +50,7 @@
         </div>
         <button type="button" id="connect" hidden>Connect</button>
         <button type="button" id="different" class="ghost" hidden>The codes are different</button>
+        <p id="get" hidden>No Alter app on this computer yet? <a href="https://alter.frappe.page" target="_blank" rel="noreferrer">Get Alter</a></p>
         <details id="by-hand" hidden>
           <summary>Connect with a token instead</summary>
           <div class="row">

@@ -24,6 +24,7 @@ function showLink({ state, code, error }) {
   at("code").textContent = code || "";
   at("connect").hidden = ["connected", "waiting", "old"].includes(state);
   at("different").hidden = state !== "check";
+  at("get").hidden = !["closed", "unpaired"].includes(state);
 }
 
 function attachLink(ask) {
