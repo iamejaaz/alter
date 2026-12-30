@@ -15,7 +15,7 @@ Have your phone in your hand. It needs a screen lock.
 5. Your phone shows 6 digits. Type them on your Mac and confirm with Touch ID or your password.
 6. Tap **Open my chats** on your phone.
 
-The code works once and for a short time. Do not share a picture of it. If something goes wrong, click **Show a new code** and scan again. No phone is added until you type the right number.
+The code works once and for a short time. Do not share a picture of it. If something goes wrong, or you cancel on your phone, click **Show a new code** and scan again. No phone is added until you type the right number and your phone has saved your Mac.
 
 ## Use it
 
@@ -31,7 +31,7 @@ The code works once and for a short time. Do not share a picture of it. If somet
 
 It works on Wi-Fi and on mobile data. You do not need to be on the same network as your Mac, and you do not need to change your router.
 
-You cannot change the mode of a chat or send files from your phone yet. Projects and connections are added on your Mac.
+You cannot change the mode of a chat or send files from your phone yet. A message with a picture or a file says so, and you can see it on your Mac. Projects and connections are added on your Mac.
 
 ## Settings on your Mac
 
@@ -63,4 +63,4 @@ The phone and the Mac talk to each other directly when the network allows it, an
 
 Notices go through Google, encrypted for your phone. Google can see when a notice is sent, not what it says.
 
-Nothing starts before you set up a phone. Your Mac keeps its list of phones in `remote.json` and a short record of what phones did in `remote.log`, both in the app data folder. The record holds no text of your chats. Your phone keeps the list and the newest messages of the last 10 chats you opened, locked with your screen lock. You can read them when your Mac is away. **Disconnect this phone** in the app deletes it.
+Nothing starts before you set up a phone. Your Mac keeps its list of phones in `remote.json` and a short record of what phones did in `remote.log`, both in the app data folder. The record holds no text of your chats. Your phone keeps the list and the newest messages of the last 10 chats you opened, locked with your screen lock. You can read them when your Mac is away. The app asks GitHub if a newer version is out. GitHub sees the internet address of your phone. **Disconnect this phone** in the app deletes it.
