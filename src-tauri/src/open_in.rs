@@ -32,10 +32,14 @@ fn named(folder: &Path, file: &str) -> Result<PathBuf, String> {
     while let Some(rest) = ["./", "a/", "b/", "/"].iter().find_map(|start| name.strip_prefix(start)) {
         name = rest;
     }
-    let found: Vec<String> = crate::mentions::listing(folder)
+    let inner = crate::repos::find(folder)?.repos.into_iter().filter(|repo| !repo.name.is_empty());
+    let mut found: Vec<String> = crate::mentions::listing(folder)
         .into_iter()
+        .chain(inner.flat_map(|repo| crate::mentions::listing(&repo.folder).into_iter().map(move |path| crate::repos::joined(&repo.name, &path))))
         .filter(|path| path.strip_suffix(name).is_some_and(|rest| rest.is_empty() || rest.ends_with('/')) && folder.join(path).is_file())
         .collect();
+    found.sort();
+    found.dedup();
     match found.as_slice() {
         [] => Err(GONE.into()),
         [one] => Ok(folder.join(one)),
@@ -158,6 +162,17 @@ mod tests {
         assert!(target(cwd, Some("sers.ts")).is_err());
         assert!(target(cwd, Some("api.ts")).unwrap_err().starts_with("2 files have this name: "));
         assert!(target("project", None).is_err());
+        let git = |dir: &Path, args: &[&str]| assert!(crate::worktree::command(dir).args(args).output().unwrap().status.success());
+        let one = folder.join("apps/one");
+        std::fs::create_dir_all(one.join("src")).unwrap();
+        std::fs::write(one.join("src/deep.ts"), "x").unwrap();
+        for dir in [&one, &folder] {
+            git(dir, &["init", "-q"]);
+            git(dir, &["-c", "user.name=Test", "-c", "user.email=test@example.com", "commit", "-q", "--allow-empty", "-m", "one"]);
+        }
+        for name in ["deep.ts", "src/deep.ts"] {
+            assert_eq!(target(cwd, Some(name)).unwrap().1, Some(one.join("src/deep.ts")), "{name}");
+        }
     }
 
     #[test]
