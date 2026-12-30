@@ -1076,8 +1076,12 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
   };
   const insertSpoken = (spoken: string) => {
     const { lead, trail } = spokenPlace(inputRef.current);
+    if (spokenTop.current && spokenTop.current.top === spokenTop.current.end) flushSync(() => setDictating(spoken));
     const place = spokenTop.current;
-    if (!insertUndoable(lead + spoken + trail)) return setInput((cur) => addSpoken(cur, spoken));
+    if (!insertUndoable(lead + spoken + trail)) {
+      setDictating("");
+      return setInput((cur) => addSpoken(cur, spoken));
+    }
     if (!place) return;
     spokenTop.current = place;
     flushSync(() => setDictating(""));
@@ -1260,7 +1264,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
   };
 
   const overlayRef = useRef<HTMLDivElement>(null);
-  const spokenTop = useRef<{ field: HTMLElement; top: number }>();
+  const spokenTop = useRef<{ field: HTMLElement; top: number; end: number }>();
   const nativeSizing = CSS.supports("field-sizing", "content");
   const resizeComposer = useCallback(() => {
     const el = composerRef.current;
@@ -1285,7 +1289,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     }
     if (overlay.scrollHeight > height) el.style.height = overlay.scrollHeight + "px";
     view.scrollTop = end.offsetTop + end.offsetHeight + 10 - view.clientHeight;
-    spokenTop.current = { field: el, top: view.scrollTop };
+    spokenTop.current = { field: el, top: view.scrollTop, end: view.scrollTop };
   }, [nativeSizing]);
   const resizeFrame = useRef<number | null>(null);
   useLayoutEffect(() => {
