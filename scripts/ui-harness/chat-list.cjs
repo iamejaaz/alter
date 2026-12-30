@@ -175,7 +175,7 @@ const assert = require("node:assert/strict");
         await ask.getByRole("button", { name: "Delete" }).click();
         await bar.waitFor({ state: "detached" });
         assert.deepEqual((await rows()).sort(), ["t1", "t4", "t5"]);
-        assert.ok((await page.evaluate(() => window.deleted ?? [])).includes("shared"));
+        await page.waitForFunction(() => window.deleted?.includes("shared"));
         await row("t4").click({ modifiers: ["Meta"] });
         await side.getByRole("button", { name: "Demo", exact: true }).first().click();
         await bar.waitFor({ state: "detached" });
@@ -426,6 +426,7 @@ const assert = require("node:assert/strict");
       await item("Delete").click();
       await page.getByRole("alertdialog").getByRole("button", { name: "Delete" }).click();
       await row("t2").waitFor({ state: "detached" });
+      await page.waitForTimeout(500);
       assert.ok(!(await page.evaluate(() => window.deleted ?? [])).includes("kept"));
 
       await row("t1").click();
