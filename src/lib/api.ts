@@ -1120,6 +1120,8 @@ export async function codexChat(
   let capacity: number | undefined;
   let answered = false;
   let blocked: Goal | undefined;
+  let unfinished = false;
+  let dropped = false;
   const pictures: string[] = [];
   const failureLabels = new Map<string, () => void>();
   const shown = new Set<string>();
@@ -1130,7 +1132,9 @@ export async function codexChat(
 
   const say = (id: string, text: string, append: boolean) => {
     if (id !== current) {
-      base = streamed ? streamed + "\n\n" : "";
+      if (dropped) smoother.reset();
+      else base = streamed ? streamed + "\n\n" : "";
+      dropped = false;
       current = id;
     }
     streamed = append ? streamed + text : base + text;
@@ -1142,6 +1146,7 @@ export async function codexChat(
     if (streamed) onDelta(streamed);
     const marks = label.split("\n").map((l, i) => onActivity(l, stepId ? stepId + "/" + i : undefined));
     streamed = base = current = "";
+    dropped = false;
     smoother.reset();
     return () => marks.forEach((mark) => { if (typeof mark === "function") mark(); });
   };
@@ -1322,7 +1327,9 @@ export async function codexChat(
           onModelSwitch?.(String(p.fromModel), String(p.toModel));
           return;
         case "error":
-          if (p.willRetry === true) onProgress?.("Codex is reconnecting");
+          if (p.willRetry !== true) return;
+          onProgress?.("Codex is reconnecting");
+          dropped = unfinished;
           return;
         case "thread/compacted":
           onProgress?.("Thinking");
@@ -1374,7 +1381,9 @@ export async function codexChat(
             );
           return;
         case "item/agentMessage/delta":
-          if (typeof p.delta === "string") say(String(p.itemId ?? ""), p.delta, String(p.itemId ?? "") === current);
+          if (typeof p.delta !== "string") return;
+          say(String(p.itemId ?? ""), p.delta, String(p.itemId ?? "") === current);
+          unfinished = true;
           return;
         case "item/started":
         case "item/completed": {
@@ -1400,6 +1409,7 @@ export async function codexChat(
           }
           if (id) items.set(id, item);
           if (item.type === "agentMessage") {
+            if (ev.method === "item/completed") unfinished = false;
             if (ev.method === "item/completed" && typeof item.text === "string") say(id, item.text, false);
             if (ev.method === "item/completed" && item.delivery === "async") onMessage?.(id, Array.isArray(item.questions) ? item.questions : []);
             return;
@@ -1707,6 +1717,7 @@ export async function claudeCodeChat(
   let goalChecked = false;
   let sideDone = false;
   let replied = false;
+  let unfinished: { text: string; answered: boolean } | undefined;
   const said = new Map<string, string>();
   const withdraw = (ids: unknown) => {
     if (!Array.isArray(ids)) return;
@@ -1959,7 +1970,19 @@ export async function claudeCodeChat(
         retrying = false;
         onProgress?.("Thinking");
       }
-      if (ev.type === "stream_event" && ev.event?.type === "message_start") messageId = String(ev.event.message?.id ?? "");
+      if (ev.type === "stream_event" && ev.event?.type === "message_start") {
+        messageId = String(ev.event.message?.id ?? "");
+        pending = null;
+        if (unfinished) {
+          streamed = streamed.startsWith(unfinished.text) ? unfinished.text : "";
+          answered = unfinished.answered;
+          smoother.reset();
+          onDelta(streamed);
+        }
+        unfinished = { text: streamed, answered };
+      }
+      if (ev.type === "stream_event" && ev.event?.type === "message_delta") unfinished = undefined;
+      if (ev.type === "result") unfinished = undefined;
       if (ev.type === "stream_event" && ev.event?.type === "content_block_start") {
         thinking = "";
         const cb = ev.event.content_block;
