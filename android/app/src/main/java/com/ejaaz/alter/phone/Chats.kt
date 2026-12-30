@@ -26,6 +26,8 @@ import java.util.UUID
 class Strip(private val app: Main, private val more: Boolean) : LinearLayout(app) {
     private val look = app.look
     private var shown: Any? = null
+    var title = ""
+        private set
 
     init {
         orientation = VERTICAL
@@ -71,6 +73,7 @@ class Strip(private val app: Main, private val more: Boolean) : LinearLayout(app
     }
 
     private fun set(title: String, text: String = "", icon: Int = 0, action: String = "", spin: Boolean = false, tap: () -> Unit = {}) {
+        this.title = title
         val next = listOf(title, text, action)
         show(title.isNotEmpty())
         if (next == shown) return

@@ -259,7 +259,9 @@ class ChatScreen(app: Main, val chat: String) : Screen(app) {
         composer.low = low && typing
         head.show(!(typing && room < app.dp(230)))
         composer.show(talk?.blocked.isNullOrEmpty() && !(card != null && (low || inCard)))
-        strip.show(strip.visibility == View.VISIBLE && !low)
+        strip.show(strip.title.isNotEmpty() && !low)
+        under.text = strip.title.takeIf { low && it.isNotEmpty() } ?: Store.row(chat)?.project ?: ""
+        under.show(under.text.isNotEmpty())
     }
 
     override fun hidden() {
@@ -329,9 +331,6 @@ class ChatScreen(app: Main, val chat: String) : Screen(app) {
             return
         }
         title.text = t.title
-        val project = Store.row(chat)?.project ?: ""
-        under.text = project
-        under.show(project.isNotEmpty())
         strip.update()
         if (!t.running) stopping = ""
         val next = if (t.loaded || Store.outs.any { it.chat == chat }) lines(t) else emptyList()
