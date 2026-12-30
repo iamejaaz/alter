@@ -132,6 +132,7 @@ class PairScreen(app: Main) : Screen(app) {
         }
         val page = app.column()
         page.addView(ScrollView(app).apply {
+            defaultFocusHighlightEnabled = false
             isFillViewport = true
             isVerticalScrollBarEnabled = false
             addView(holder, FILL, WRAP)

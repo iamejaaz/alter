@@ -64,7 +64,7 @@ class Capped(context: Context) : FrameLayout(context) {
 
 class Card(private val app: Main, private val chat: String, private val ask: Ask, private val kept: Answering, more: Int) : LinearLayout(app) {
     private val look = app.look
-    private val scroll = ScrollView(app).apply { isVerticalScrollBarEnabled = true; isScrollbarFadingEnabled = false }
+    private val scroll = ScrollView(app).apply { defaultFocusHighlightEnabled = false; isVerticalScrollBarEnabled = true; isScrollbarFadingEnabled = false }
     private val inside = app.column().apply { pad(18, 2, 14, 8) }
     private var seenAt = 0L
     private var busy = false

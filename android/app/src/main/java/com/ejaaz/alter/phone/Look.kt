@@ -171,7 +171,10 @@ fun View.over(w: Int = FILL, h: Int = FILL, gravity: Int = Gravity.NO_GRAVITY, l
     }
 }
 
-fun View.silent() { importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO }
+fun View.silent() {
+    importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+    defaultFocusHighlightEnabled = false
+}
 
 fun View.heading() = apply { isAccessibilityHeading = true }
 

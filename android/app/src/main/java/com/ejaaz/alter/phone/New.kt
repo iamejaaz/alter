@@ -55,7 +55,7 @@ class NewScreen(app: Main) : Screen(app) {
         ).apply { pad(6, 6, 16, 6); minimumHeight = dp(60) }
         page = app.column(
             head,
-            ScrollView(app).apply { addView(app.column(strip, choose.at(l = 16, r = 16, t = 4, b = 16))) }.at(h = 0, weight = 1f),
+            ScrollView(app).apply { defaultFocusHighlightEnabled = false; addView(app.column(strip, choose.at(l = 16, r = 16, t = 4, b = 16))) }.at(h = 0, weight = 1f),
             note, composer,
         )
         page.setBackgroundColor(look.ground)

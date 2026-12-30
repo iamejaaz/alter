@@ -19,6 +19,7 @@ class Sheet(private val app: Main, title: String, text: CharSequence = "", priva
     private val look = app.look
     private val body = app.column().apply { pad(24, 24, 24, 16) }
     private val panel = ScrollView(app).apply {
+        defaultFocusHighlightEnabled = false
         background = android.graphics.drawable.GradientDrawable().apply {
             setColor(look.raised)
             val r = dp(28).toFloat()

@@ -58,7 +58,7 @@ class SettingsScreen(app: Main) : Screen(app) {
                 app.iconButton(look, R.drawable.ic_back, "Back") { app.pop() }.at(48, 48, r = 4),
                 app.label(look, 20f, medium = true, content = "Settings").apply { heading() },
             ).apply { pad(6, 6, 16, 6) },
-            ScrollView(app).apply { clipToPadding = false; addView(body) }.at(h = 0, weight = 1f),
+            ScrollView(app).apply { defaultFocusHighlightEnabled = false; clipToPadding = false; addView(body) }.at(h = 0, weight = 1f),
         )
         page.setBackgroundColor(look.ground)
         page.isClickable = true

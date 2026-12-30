@@ -727,7 +727,7 @@ class TextScreen(app: Main, private val text: String, private val rich: Boolean,
             setTextColor(if (rich) look.body else look.text)
             pad(20, 8, 20, 32)
         }
-        val scroll = ScrollView(app).apply { addView(body) }
+        val scroll = ScrollView(app).apply { defaultFocusHighlightEnabled = false; addView(body) }
         scroll.post { body.layout?.let { scroll.scrollTo(0, it.getLineTop(it.getLineForOffset(from))) } }
         page = app.column(
             app.row(
