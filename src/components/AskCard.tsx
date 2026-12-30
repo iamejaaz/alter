@@ -187,7 +187,7 @@ function setPaused(on: boolean) {
   pauseWatchers.forEach((changed) => changed());
 }
 
-function Permission({ ask, first, onAnswer }: { ask: ToolAsk; first: boolean; onAnswer: (a: Answer) => void }) {
+function Permission({ ask, folder, first, onAnswer }: { ask: ToolAsk; folder?: string | null; first: boolean; onAnswer: (a: Answer) => void }) {
   const waiting = useSyncExternalStore(watchPause, () => paused);
   const allow = (more?: Answer) => {
     if (waiting) return;
@@ -274,7 +274,7 @@ function Permission({ ask, first, onAnswer }: { ask: ToolAsk; first: boolean; on
           <button className="underline hover:text-[var(--txt)]" onClick={() => setAllDetail(true)}>Show all</button>
         </p>
       )}
-      {alsoTrue(ask).map((line) => <p key={line} className="mt-1 shrink-0 break-words text-sm text-[var(--txt)]">{cardText(line)}.</p>)}
+      {alsoTrue(ask, folder).map((line) => <p key={line} className="mt-1 shrink-0 break-words text-sm text-[var(--txt)]">{cardText(line)}.</p>)}
       {linked && <p className="mt-1 shrink-0 break-words text-sm text-[var(--txt)]">{cardText(linked)}</p>}
       {diff && diff.length > 0 && <Diff lines={long && !allLines ? diff.slice(0, 400) : diff} />}
       {long && !allLines && (
@@ -423,8 +423,9 @@ function Questions({ ask, onAnswer }: { ask: ToolAsk; onAnswer: (a: Answer) => v
   );
 }
 
-export default function AskCard({ ask, first, nextTitle, onAnswer, onLeave }: {
+export default function AskCard({ ask, folder, first, nextTitle, onAnswer, onLeave }: {
   ask: ToolAsk;
+  folder?: string | null;
   first: boolean;
   nextTitle?: string;
   onAnswer: (a: Answer, advance: boolean) => void;
@@ -448,7 +449,7 @@ export default function AskCard({ ask, first, nextTitle, onAnswer, onLeave }: {
           <span className="truncate" title={nextTitle}>Send and next · {nextTitle}</span>
         </label>
       )}
-      {ask.questions?.length ? <Questions ask={ask} onAnswer={send} /> : <Permission ask={ask} first={first} onAnswer={send} />}
+      {ask.questions?.length ? <Questions ask={ask} onAnswer={send} /> : <Permission ask={ask} folder={folder} first={first} onAnswer={send} />}
     </div>
   );
 }

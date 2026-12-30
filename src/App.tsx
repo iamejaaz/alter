@@ -6500,6 +6500,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
                   first={k === 0}
                   key={JSON.stringify([active.id, ask.id])}
                   ask={ask}
+                  folder={active.folder}
                   nextTitle={nextWaiting?.title}
                   onLeave={() => composerRef.current?.focus({ preventScroll: true })}
                   onAnswer={(response, advance) => {

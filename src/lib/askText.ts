@@ -53,12 +53,14 @@ export const cardText = (text: string, prose = false) =>
 export const placeNote = ({ places }: ToolAsk, path: string, shown: string) =>
   places?.[path] && `${path === shown ? "This path" : path} is a link. The change goes to ${places[path]}`;
 
-export function alsoTrue(ask: ToolAsk): string[] {
+const withoutEnd = (path: string) => path.replace(/(.)[\\/]+$/, "$1");
+
+export function alsoTrue(ask: ToolAsk, chatFolder?: string | null): string[] {
   const i = ask.input;
   const where = ask.folder || str(i.cwd);
   const moved = fileChanges(ask).filter((c) => c.to && c.to !== c.path);
   return [
-    ask.tool === "Bash" && where && `Runs in ${where}`,
+    ask.tool === "Bash" && where && withoutEnd(where) !== withoutEnd(chatFolder ?? "") && `Runs in ${where}`,
     i.dangerouslyDisableSandbox === true && "Runs outside the sandbox",
     ask.moreRights && `Asks for more rights than usual${ask.rights ? `: ${ask.rights}` : ""}`,
     ...moved.map((c) => `${c.path} moves to ${c.to}`),
