@@ -4597,7 +4597,10 @@ async fn run_claude<R: tauri::Runtime>(
             .kill_on_drop(true);
 
         let mut child = cmd.spawn().map_err(|e| {
-            format!("Couldn't start Claude Code — is the `claude` CLI installed and on your PATH? ({e})")
+            if e.kind() == std::io::ErrorKind::NotFound && (cwd.is_empty() || std::path::Path::new(&cwd).is_dir()) {
+                return "Claude Code isn't installed. Settings, Connections, Claude Code has an Install button.".to_string();
+            }
+            format!("Couldn't start Claude Code ({e})")
         })?;
         if let Some(pid) = child.id() {
             children::track(pid);

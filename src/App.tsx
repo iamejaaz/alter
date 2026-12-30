@@ -4629,7 +4629,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
   const failedLine = (m: Message, i: number, place: string) => (
     <p className={`flex items-start gap-2 text-[var(--danger)] ${place}`}>
       <span className="min-w-0 [overflow-wrap:anywhere]">Failed · {m.failed}</span>
-      {m === lastAsked && /in Settings/.test(m.failed!) && (
+      {m === lastAsked && /in Settings|Settings, Connections/.test(m.failed!) && (
         <button onClick={() => openSettings("connections")} className="shrink-0 underline hover:opacity-80">Open connections</button>
       )}
       {!activeStreaming && m === lastAsked && FOLDER_LOCKED.test(m.failed!) && (
