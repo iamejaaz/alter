@@ -41,7 +41,7 @@ class Capped(context: Context) : FrameLayout(context) {
     }
 }
 
-class Card(private val app: Main, private val chat: String, private val ask: Ask, private val more: Int) : LinearLayout(app) {
+class Card(private val app: Main, private val chat: String, private val ask: Ask, private val kept: Answering, more: Int) : LinearLayout(app) {
     private val look = app.look
     private val scroll = ScrollView(app).apply { isVerticalScrollBarEnabled = true; isScrollbarFadingEnabled = false }
     private val inside = app.column().apply { pad(18, 2, 14, 8) }
@@ -50,9 +50,15 @@ class Card(private val app: Main, private val chat: String, private val ask: Ask
     private var allow: TextView? = null
     private var refuse: TextView? = null
     private var tip: TextView? = null
-    private val picked = ask.questions.map { LinkedHashSet<String>() }
-    private val typed = ask.questions.map { "" }.toMutableList()
-    private var at = 0
+    private var waits: TextView? = null
+    private val picked = kept.picked
+    private val typed = kept.typed
+    private var at by kept::at
+    var more = more
+        set(value) {
+            field = value
+            waits()
+        }
     private val watch = ViewTreeObserver.OnPreDrawListener { look(); true }
 
     init {
@@ -77,8 +83,14 @@ class Card(private val app: Main, private val chat: String, private val ask: Ask
     }
 
     private fun head(title: String) {
-        if (more > 0) inside.addView(app.label(look, 13f, look.dim, true, if (more == 1) "1 more waits after this" else "$more more wait after this").at(b = 6))
+        waits = app.label(look, 13f, look.dim, true).also { inside.addView(it.at(b = 6)) }
+        waits()
         inside.addView(app.label(look, 18f, medium = true, content = title).apply { heading() })
+    }
+
+    private fun waits() {
+        waits?.text = if (more == 1) "1 more waits after this" else "$more more wait after this"
+        waits?.show(more > 0)
     }
 
     private fun buttons(vararg views: View) = addView(app.row(*views.onEach { it.layoutParams.height = FILL }).apply { pad(14, 6, 14, 14) })
@@ -115,12 +127,13 @@ class Card(private val app: Main, private val chat: String, private val ask: Ask
     private fun look() {
         val button = allow ?: return
         if (busy || seenAt < 0) return
-        val end = scroll.height > 0 && scroll.scrollY + scroll.height >= inside.height - dp(8)
+        val end = scroll.height > 0 && (kept.read || scroll.scrollY + scroll.height >= inside.height - dp(8))
         if (end && seenAt == 0L) {
             seenAt = SystemClock.elapsedRealtime()
             postDelayed({
                 if (seenAt > 0) {
                     seenAt = -1
+                    kept.read = true
                     button.enable(!busy)
                 }
             }, 1000)

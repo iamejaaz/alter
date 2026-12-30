@@ -52,6 +52,13 @@ class Msg(val i: Int, val mine: Boolean, val text: String, val at: Long, val req
 data class Option(val label: String, val description: String)
 data class Question(val question: String, val header: String, val several: Boolean, val options: List<Option>)
 data class Ask(val id: String, val kind: String, val title: String, val detail: String, val note: String, val here: Boolean, val card: String, val questions: List<Question>)
+class Answering(ask: Ask) {
+    val picked = ask.questions.map { LinkedHashSet<String>() }
+    val typed = ask.questions.map { "" }.toMutableList()
+    var at = 0
+    var read = false
+}
+
 data class Queued(val text: String, val req: String)
 
 enum class Going { SENDING, SENT, UNSURE, FAILED }
@@ -78,6 +85,7 @@ class Talk(val chat: String) {
     var asks: List<Ask> = emptyList()
     val messages = TreeMap<Int, Msg>()
     val did = ArrayList<Did>()
+    val answering = HashMap<Ask, Answering>()
     var loaded = false
     var fresh = false
     var asked = 0L
@@ -105,6 +113,7 @@ class Talk(val chat: String) {
             blocked = b.word("blocked")
             queued = b.optJSONArray("queued").objects().map { Queued(it.optString("text"), it.word("req")) }
             asks = b.optJSONArray("asks").objects().map(::ask)
+            answering.keys.retainAll(asks.toSet())
             if (b.has("count")) b.getInt("count").let { count ->
                 messages.tailMap(count, true).clear()
                 did.removeAll { it.i >= count }

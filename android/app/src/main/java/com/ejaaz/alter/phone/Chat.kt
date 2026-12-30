@@ -144,7 +144,7 @@ class ChatScreen(app: Main, val chat: String) : Screen(app) {
     private var returned = 0
     private var edge = Edge(0, 0, 0, 0, 0)
     private var card: Card? = null
-    private var cardFor: Pair<Ask, Int>? = null
+    private var cardFor: Ask? = null
     private val formatted = HashMap<String, CharSequence>()
 
     private val talk get() = Store.talk?.takeIf { it.chat == chat }
@@ -353,12 +353,12 @@ class ChatScreen(app: Main, val chat: String) : Screen(app) {
 
     private fun cards(t: Talk) {
         val first = t.asks.firstOrNull()
-        val want = first?.let { it to t.asks.size - 1 }
-        app.secret(want != null)
-        if (want == cardFor) return
-        cardFor = want
+        app.secret(first != null)
+        card?.more = t.asks.size - 1
+        if (first == cardFor) return
+        cardFor = first
         cards.removeAllViews()
-        card = first?.let { Card(app, chat, it, t.asks.size - 1) }
+        card = first?.let { Card(app, chat, it, t.answering.getOrPut(it) { Answering(it) }, t.asks.size - 1) }
         card?.let {
             app.closeKeyboard()
             cards.addView(it.over(FILL, WRAP, l = 12, t = 6, r = 12, b = 4))
