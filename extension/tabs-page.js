@@ -209,7 +209,8 @@ async function clickableNodes(ctx, session) {
     for (const name of names) for (let i = 0; i < list.length; i += 2) if (shot.strings[list[i]] === name && flat(shot.strings[list[i + 1]])) return flat(shot.strings[list[i + 1]]).slice(0, 80);
     return "";
   };
-  return { has: (node) => found.has(node), attribute };
+  const emptyValue = (node) => (attributes.get(node) || []).some((name, i, list) => i % 2 === 0 && shot.strings[name] === "value" && !flat(shot.strings[list[i + 1]]));
+  return { has: (node) => found.has(node), attribute, emptyValue };
 }
 
 const GROUPS = new Set(["row", "listitem", "article", "treeitem"]);
@@ -246,10 +247,16 @@ async function collect(ctx, { under } = {}) {
     const clicks = clickable.get(frame.session);
     const { nodes } = await cdp(ctx, "Accessibility.getFullAXTree", { frameId: frame.id }, frame.session);
     const byId = new Map(nodes.map((n) => [n.nodeId, n]));
+    const optionsOf = (n) => (n.childIds || []).map((id) => byId.get(id)).filter(Boolean).flatMap((child) => (child.role?.value === "option" ? [child] : optionsOf(child)));
+    const picked = (p) => p.name === "selected" && p.value?.value;
     for (const n of nodes) {
-      if (!FIELDS.test(n.role?.value) || !flat(n.value?.value) || !SECRET.test(clicks.attribute(n.backendDOMNodeId, ["autocomplete"]))) continue;
-      n.value.value = "hidden";
-      n.childIds = [];
+      if (!FIELDS.test(n.role?.value) || !SECRET.test(clicks.attribute(n.backendDOMNodeId, ["autocomplete"]))) continue;
+      const options = optionsOf(n);
+      const chosen = options.find((o) => o.properties?.some(picked));
+      if (chosen ? clicks.emptyValue(chosen.backendDOMNodeId) : !flat(n.value?.value)) continue;
+      n.value = { value: "hidden" };
+      n.childIds = (n.childIds || []).filter((id) => options.includes(byId.get(id)) || (byId.has(id) && optionsOf(byId.get(id)).length));
+      for (const option of options) option.properties = option.properties?.filter((p) => !picked(p) && p.name !== "focused");
     }
     const textOf = (n, room) => textUnder(byId, n, room);
     const holdsControl = (n) => (n.childIds || []).some((id) => {
