@@ -76,6 +76,9 @@ fn extra_dirs() -> Vec<PathBuf> {
     if let Some(appdata) = std::env::var_os("APPDATA") {
         dirs.push(PathBuf::from(appdata).join("npm"));
     }
+    if let Some(programs) = std::env::var_os("ProgramFiles") {
+        dirs.push(PathBuf::from(programs).join("nodejs"));
+    }
     dirs
 }
 
@@ -747,7 +750,7 @@ mod powershell {
                 None => (None, CLAUDE_INSTALL),
             },
             ("codex", action @ (Action::Install | Action::Update)) => {
-                let npm = lookup("npm").ok_or("Install Node.js with npm before installing Codex.")?;
+                let npm = lookup("npm").ok_or("Installing Codex needs Node.js. Install it from nodejs.org, then come back and choose Install again.")?;
                 let args = if matches!(action, Action::Update) { "install -g '@openai/codex@latest'" } else { "install -g '@openai/codex'" };
                 (Some(npm), args)
             }
@@ -776,6 +779,11 @@ mod powershell {
         use std::os::windows::process::CommandExt;
         use windows_sys::Win32::System::Threading::CREATE_NEW_CONSOLE;
 
+        if let Some(node) = find("node").and_then(|node| Some(node.parent()?.to_path_buf())).filter(|dir| !path_dirs().contains(dir)) {
+            if let Ok(path) = std::env::join_paths(path_dirs().into_iter().chain([node])) {
+                std::env::set_var("PATH", path);
+            }
+        }
         let (cmd, display) = command(kind, action, find)?;
         let child = crate::own_group(cmd).creation_flags(CREATE_NEW_CONSOLE).spawn()
             .map_err(|e| format!("Couldn't open Windows PowerShell ({e})"))?;
