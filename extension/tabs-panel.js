@@ -160,21 +160,26 @@ function readShownPage(origin, path, most, selected) {
     }
     return frame.clientWidth > 4 && frame.clientHeight > 4 && right > 0 && bottom > 0 && frame.checkVisibility({ visibilityProperty: true, opacityProperty: true });
   };
+  const wordsIn = (root) => (root.body ? root.body.innerText : [...root.children].filter((el) => !/^(STYLE|SCRIPT|TEMPLATE)$/.test(el.tagName) && visible(el)).map((el) => el.innerText).join("\n"));
   const inner = [];
+  const words = [];
+  let room = most;
   const dig = (root) => {
     for (const el of root.querySelectorAll("*")) {
       const deep = el.shadowRoot || (/^I?FRAME$/.test(el.tagName) && el.contentDocument);
-      if (!deep || inner.length === 200 || !(el.shadowRoot ? visible(el) : seen(el))) continue;
+      if (!deep || room < 0 || !(el.shadowRoot ? visible(el) : seen(el))) continue;
+      const text = clean(wordsIn(deep));
       inner.push(deep);
+      words.push(text);
+      room -= text.length;
       dig(deep);
     }
   };
   dig(document);
-  const wordsIn = (root) => (root.body ? root.body.innerText : [...root.children].filter((el) => !/^(STYLE|SCRIPT|TEMPLATE)$/.test(el.tagName) && visible(el)).map((el) => el.innerText).join("\n"));
   const typed = [document, ...inner].flatMap((root) => [...root.querySelectorAll("textarea, input:is([type=text], [type=search], [type=email], [type=tel], [type=url], [type=number], [type=date], :not([type]))")])
     .filter((el) => el.checkVisibility({ visibilityProperty: true, opacityProperty: true }) && el.value.trim() && !/\b(cc-|one-time-code|(current|new)-password)/.test(el.autocomplete))
     .map((el) => `${clean(el.labels?.[0]?.innerText || el.getAttribute("aria-label") || el.placeholder || el.name).split("\n")[0].slice(0, 100) || "Field"}: ${clean(el.value)}`);
-  const text = [article.length * 2 > whole.length ? article : whole, ...inner.map((root) => clean(wordsIn(root)))].filter(Boolean).join("\n\n");
+  const text = [article.length * 2 > whole.length ? article : whole, ...words].filter(Boolean).join("\n\n");
   const fields = typed.length ? `\n\nTyped in the fields of the page:\n${typed.join("\n")}` : "";
   let field = document.activeElement;
   let selection = clean(getSelection());
