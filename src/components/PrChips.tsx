@@ -77,6 +77,7 @@ export function usePrMonitor(
   enqueue: (id: string, pr: PrMeta) => void,
   dismiss: (key: string) => void,
   passed: (id: string, pr: PrMeta) => void,
+  stopped: (id: string, key: string, passes: number) => void,
 ) {
   const [metas, setMetas] = useState<PrMeta[]>([]);
   const [watch, setWatch] = useState<Record<string, Watch>>(loadWatch);
@@ -99,8 +100,8 @@ export function usePrMonitor(
     if (matches.length === 1) owners.set(key, matches[0].id);
     else if (!w.chatId && matches.length === 0 && chatId && keys.includes(key)) owners.set(key, chatId);
   }
-  const callbacks = useRef({ enqueue, dismiss, passed, owners, keys });
-  callbacks.current = { enqueue, dismiss, passed, owners, keys };
+  const callbacks = useRef({ enqueue, dismiss, passed, stopped, owners, keys });
+  callbacks.current = { enqueue, dismiss, passed, stopped, owners, keys };
   const green = useRef(new Map<string, string>());
   const states = useRef(new Map<string, string>());
   const refs = [...new Set([...owners.keys(), ...keys])];
@@ -142,6 +143,7 @@ export function usePrMonitor(
           const handled = [...new Set([...seen, ...p.events])].slice(-600);
           if ((w.passes ?? 0) >= MAX_PASSES) {
             setFlag(p.key, { autoFix: false, stopped: true, passes: 0 });
+            current.stopped(owner, p.key, MAX_PASSES);
             continue;
           }
           current.enqueue(owner, p);

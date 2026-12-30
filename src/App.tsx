@@ -1985,6 +1985,11 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     if (inView(cid)) return;
     const chat = convsRef.current.find(c => c.id === cid);
     if (!chat?.muted) void notify(chat?.title || "Alter", `All checks pass on ${pr.key}.`, cid);
+  }, (cid, key, passes) => {
+    if (inView(cid)) return;
+    updateConversation(cid, c => ({ ...c, unread: true }));
+    const chat = convsRef.current.find(c => c.id === cid);
+    if (!chat?.muted) void notify(chat?.title || "Alter", `Auto-fix stopped on ${key} after ${passes} passes. Open the chat to see what is left.`, cid);
   });
   const watchedChats = new Set(prMonitor.owners.values());
   const watchedRef = useRef(watchedChats);
