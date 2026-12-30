@@ -1339,9 +1339,13 @@ fn chat_event(line: &str) -> ChatEvent {
 }
 
 fn error_body(text: &str, most: usize) -> String {
-    if text.chars().nth(most).is_none() { return text.into(); }
+    error_text(text, most, 3)
+}
+
+fn error_text(text: &str, most: usize, deep: u8) -> String {
+    if deep == 0 || text.chars().nth(most).is_none() { return text.chars().take(most).collect(); }
     let short = |value: &serde_json::Value| match value {
-        serde_json::Value::String(text) => Some(error_body(text, most).into()),
+        serde_json::Value::String(text) => Some(error_text(text, most, deep - 1).into()),
         serde_json::Value::Number(_) => Some(value.clone()),
         _ => None,
     };
@@ -1378,6 +1382,8 @@ fn a_long_provider_error_keeps_its_sentence_only() {
     assert_eq!(read(serde_json::json!({"detail": [{"input": long}]})).chars().count(), 400);
     assert_eq!(error_body(&long, 400).chars().count(), 400);
     assert_eq!(error_body("short", 400), "short");
+    let deep = (0..12).fold(long, |text, _| serde_json::json!({"message": text}).to_string().replace("\\\"", "\\u0022").replace("\\\\", "\\u005c"));
+    assert!(error_body(&deep, 400).len() < 2000);
 }
 
 #[tauri::command]
