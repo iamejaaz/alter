@@ -1076,7 +1076,11 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
   };
   const insertSpoken = (spoken: string) => {
     const { lead, trail } = spokenPlace(inputRef.current);
-    if (!insertUndoable(lead + spoken + trail)) setInput((cur) => addSpoken(cur, spoken));
+    const place = spokenTop.current;
+    if (!insertUndoable(lead + spoken + trail)) return setInput((cur) => addSpoken(cur, spoken));
+    if (!place) return;
+    spokenTop.current = place;
+    flushSync(() => setDictating(""));
   };
   const finishDictation = () => {
     micStopRef.current?.();
