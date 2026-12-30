@@ -176,7 +176,8 @@ test("tool dispatch rejects disabled modes and non-native tools before approvals
   assert.match(await tools.executeTool("read_file", {}, "ask", async () => false), /denied/);
   assert.deepEqual(nativeCalls, []);
   assert.equal(await tools.executeTool("read_file", {}, "auto"), "ok");
-  assert.equal(await tools.executeTool("read_file", {}, "plan", approve), "ok");
+  assert.match(await tools.executeTool("fetch_url", {}, "plan", async () => false), /denied/);
+  assert.equal(await tools.executeTool("read_file", {}, "plan", async () => true), "ok");
   assert.deepEqual(nativeCalls, ["read_file", "read_file"]);
 });
 
