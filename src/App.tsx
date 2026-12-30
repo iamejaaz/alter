@@ -8,7 +8,7 @@ import ToolSteps from "./components/ToolSteps";
 import { bridgeChats, bridgePair, bridgeFollowUp, startBridgeRound, type BridgeRound } from "./lib/agentBridge";
 import { askSmallCodex } from "./lib/codexOnce";
 import { mayResume, offeredReset, recoveryTime } from "./lib/limitResume";
-import { FOLDER_GONE, isFolderGone, useFolderGone } from "./lib/folderGone";
+import { FOLDER_GONE, FOLDER_LOCKED, isFolderGone, useFolderGone } from "./lib/folderGone";
 import { codexMode, editsInside, tighterMode } from "./lib/acceptEdits";
 import SpeedField, { codexTiers, readClaudeModels, type CodexModel } from "./components/SpeedField";
 import RunningSend from "./components/RunningSend";
@@ -4572,6 +4572,9 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
       <span className="min-w-0 [overflow-wrap:anywhere]">Failed · {m.failed}</span>
       {m === lastAsked && /in Settings/.test(m.failed!) && (
         <button onClick={() => openSettings("connections")} className="shrink-0 underline hover:opacity-80">Open connections</button>
+      )}
+      {!activeStreaming && m === lastAsked && m.failed!.startsWith(FOLDER_LOCKED) && (
+        <button onClick={() => void chooseFolder()} className="shrink-0 underline hover:opacity-80">Choose folder</button>
       )}
       {!activeStreaming && m === lastAsked && (
         <button onClick={() => retryFailed(i)} className="shrink-0 underline hover:opacity-80">
