@@ -4923,8 +4923,8 @@ fn connection_test_requires_a_chat_reply() {
 #[tauri::command]
 async fn test_connection(url: String, api_key: String, model: String) -> Result<serde_json::Value, String> {
     let (client, api_key) = credentials::provider(api_key, &url).await?;
-    let failed = |secs: u8| move |e: reqwest::Error| if e.is_timeout() {
-        format!("The server did not answer within {secs} seconds. It may still be loading the model. Wait a moment, then try again.")
+    let failed = |late: &'static str| move |e: reqwest::Error| if e.is_timeout() && !e.is_connect() {
+        format!("The server did not answer within {late}. Wait a moment, then try again.")
     } else {
         e.to_string()
     };
@@ -4943,7 +4943,7 @@ async fn test_connection(url: String, api_key: String, model: String) -> Result<
             .json(&body)
             .send()
             .await
-            .map_err(failed(25))?;
+            .map_err(failed("25 seconds. It may still be loading the model"))?;
         let status = resp.status();
         let text = resp.text().await.unwrap_or_default();
         if !status.is_success() {
@@ -4964,7 +4964,7 @@ async fn test_connection(url: String, api_key: String, model: String) -> Result<
         .timeout(std::time::Duration::from_secs(15))
         .send()
         .await
-        .map_err(failed(15))?;
+        .map_err(failed("15 seconds"))?;
     let status = resp.status();
     let text = resp.text().await.unwrap_or_default();
     if !status.is_success() {
