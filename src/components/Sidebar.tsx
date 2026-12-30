@@ -425,6 +425,7 @@ export default function Sidebar({
     return (
     <div
       key={c.id}
+      onFocus={() => { wanted.current = c.id; }}
       onContextMenu={(e) => {
         if (editingId === c.id) return;
         e.preventDefault();
@@ -492,7 +493,6 @@ export default function Sidebar({
           data-chat={c.id}
           className="flex min-h-6 min-w-0 flex-1 select-none items-center rounded-md text-left"
           aria-current={activeId === c.id ? "page" : undefined}
-          onFocus={() => { wanted.current = c.id; }}
           onClick={(e) => { if (!selection.click(e, c.id)) openChat(c.id); }}
           onDoubleClick={(e) => { if (!e.metaKey && !e.ctrlKey && !e.shiftKey) startRename(c); }}
           onKeyDown={(e) => {
