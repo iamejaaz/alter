@@ -131,7 +131,7 @@ Run `node scripts/ui-harness/idle-turn.cjs` with Playwright WebKit to check a tu
 
 Run `node scripts/ui-harness/undo.cjs` with Playwright WebKit to check undo of a turn, putting files back while editing a message, continuing the agent session from before that message, and folders without undo.
 
-Run `node scripts/ui-harness/repositories.cjs` with Playwright WebKit to check changes by repository, branch and turn, project commands, and worktrees from creation to removal. Set `ALTER_REPO_SHOTS` to a folder for screenshots.
+Run `node scripts/ui-harness/repositories.cjs` with Playwright WebKit to check a turn in several repositories, project commands, and worktrees from creation to removal. Set `ALTER_REPO_SHOTS` to a folder for screenshots.
 
 Run `node scripts/ui-harness/api-chat.cjs` with Playwright Chromium to check API chats: a mode switch during a turn, routines with nobody there, project rules, Plan mode, web reads together, Stop and a restart. Add a scenario name to run only that one.
 
