@@ -851,6 +851,8 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
       return next;
     });
   const [info, setInfo] = useState<string | null>(null);
+  const infoRef = useRef(info);
+  infoRef.current = info;
   const undo = useUndo();
   type Draft = { input: string; attachments: Attachment[]; quote: string | null; choice?: DraftChoice };
   const [editAt, setEditAt] = useState<{ idx: number; original: Draft; undo?: PutBackPlan; putBack?: boolean } | null>(null);
@@ -1562,6 +1564,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
   const [connectorProblems, setConnectorProblems] = useState<Record<string, string>>({});
   const connectorProblemsRef = useRef(connectorProblems);
   connectorProblemsRef.current = connectorProblems;
+  const brokenServers = useRef({ names: [] as string[], note: "" });
   useEffect(() => setConnectorProblems({}), [connectorsKey]);
   const recordServers = (servers: { name: string; status: string }[]) => {
     const own = connectorServers(settings.connectors);
@@ -1576,7 +1579,12 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     }
     connectorProblemsRef.current = next;
     setConnectorProblems(next);
-    if (broken.length) setInfo(`${broken.join(", ")} did not connect, so chats run without ${broken.length === 1 ? "its" : "their"} tools. Check Settings, Connectors.`);
+    if (!broken.length) return;
+    const names = [...new Set([...infoRef.current === brokenServers.current.note ? brokenServers.current.names : [], ...broken])];
+    const note = `${names.join(", ")} did not connect, so chats run without ${names.length === 1 ? "its" : "their"} tools. Check Settings, Connectors.`;
+    brokenServers.current = { names, note };
+    infoRef.current = note;
+    setInfo(note);
   };
   useEffect(() => {
     const on = settings.agentBrowser !== false;
