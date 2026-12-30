@@ -292,6 +292,16 @@ fn create(base: &Path, title: &str) -> Result<PathBuf, String> {
     Ok(dir)
 }
 
+const NO_SKILLS: &str = "This repository has no skills folder, so it is not a plugin.";
+
+fn update(dir: &Path) -> Result<(), String> {
+    git(dir, &["fetch", "--depth", "1", "origin"])?;
+    if git(dir, &["cat-file", "-t", "FETCH_HEAD:skills"]).ok().as_deref() != Some("tree") {
+        return Err(NO_SKILLS.into());
+    }
+    git(dir, &["reset", "--hard", "FETCH_HEAD"]).map(|_| ())
+}
+
 fn install(root: &Path, home: &Path, source: &str) -> Result<Plugin, String> {
     let source = source.trim();
     if !allowed(source) {
@@ -306,15 +316,14 @@ fn install(root: &Path, home: &Path, source: &str) -> Result<Plugin, String> {
     if Path::new(source).is_absolute() {
         take_folder(root, &name, Path::new(source))?;
     } else if dir.join(".git").exists() {
-        git(&dir, &["fetch", "--depth", "1", "origin"])?;
-        git(&dir, &["reset", "--hard", "FETCH_HEAD"])?;
+        update(&dir)?;
     } else {
         let _ = std::fs::remove_dir_all(&dir);
         git(root, &["clone", "--depth", "1", "--", source, &name])?;
     }
     if !real_dir(&dir.join("skills")) {
         let _ = std::fs::remove_dir_all(&dir);
-        return Err("This repository has no skills folder, so it is not a plugin.".into());
+        return Err(NO_SKILLS.into());
     }
     std::fs::write(source_file(root, &name), source).map_err(|e| e.to_string())?;
     let (skipped, replaced) = sync(&dir, &name, home)?;
@@ -432,6 +441,34 @@ mod tests {
         remove(&root, &home, "example-plugin").unwrap();
         assert!(!home.join("three").exists() && !root.join("example-plugin").exists());
         assert_eq!(std::fs::read_to_string(home.join("two/SKILL.md")).unwrap(), "mine");
+        std::fs::remove_dir_all(&base).unwrap();
+    }
+    #[test]
+    fn an_update_without_skills_keeps_the_installed_version() {
+        let base = std::env::temp_dir().join(format!("alter-plugin-update-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        let (repo, dir) = (base.join("example"), base.join("plugins/example"));
+        let commit = || {
+            git(&repo, &["add", "-A"]).unwrap();
+            git(&repo, &["-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-qm", "next"]).unwrap();
+        };
+        std::fs::create_dir_all(repo.join("skills/one")).unwrap();
+        std::fs::write(repo.join("skills/one/SKILL.md"), "one").unwrap();
+        git(&repo, &["init", "-q"]).unwrap();
+        commit();
+        let link = format!("file://{}{}", if cfg!(windows) { "/" } else { "" }, repo.to_string_lossy().replace('\\', "/"));
+        git(&base, &["clone", "-q", "--depth", "1", "--", &link, "plugins/example"]).unwrap();
+
+        std::fs::rename(repo.join("skills"), repo.join("moved")).unwrap();
+        commit();
+        assert_eq!(update(&dir), Err(NO_SKILLS.into()));
+        assert_eq!(std::fs::read_to_string(dir.join("skills/one/SKILL.md")).unwrap(), "one");
+
+        std::fs::rename(repo.join("moved"), repo.join("skills")).unwrap();
+        std::fs::write(repo.join("skills/one/SKILL.md"), "two").unwrap();
+        commit();
+        update(&dir).unwrap();
+        assert_eq!(std::fs::read_to_string(dir.join("skills/one/SKILL.md")).unwrap(), "two");
         std::fs::remove_dir_all(&base).unwrap();
     }
     #[cfg(unix)]
