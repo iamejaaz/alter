@@ -1,5 +1,12 @@
 # Changelog: Alter browser extension
 
+## 0.2.101
+
+- **Try again asks first** when you are on a different page than before.
+- **A plugin button that fails says what to do next.**
+- **The notice that Alter works in the browser goes away after Stop.**
+- **The panel shows the whole site name**, and Settings shows when the panel connected.
+
 ## 0.2.100
 
 - **Links in your own messages can be clicked.**
