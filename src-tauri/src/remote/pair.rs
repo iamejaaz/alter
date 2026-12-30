@@ -3,7 +3,7 @@ use iroh::endpoint::{Connection, ConnectionError, SendStream};
 use serde_json::{json, Value};
 use std::sync::atomic::Ordering;
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use tokio::sync::oneshot;
 use tokio::time::timeout;
 
@@ -138,6 +138,10 @@ impl Remote {
         self.changed();
     }
 
+    pub fn checking(&self, id: Option<u64>) -> bool {
+        lock(&self.pairing).as_ref().is_some_and(|pairing| id.is_none_or(|id| pairing.id == id) && matches!(pairing.stage, Stage::Checking(_)))
+    }
+
     pub fn cancel(self: &Arc<Self>) {
         let old = lock(&self.pairing).take();
         if let Some(Pairing { stage: Stage::Number { done, .. }, .. }) = old {
@@ -167,8 +171,7 @@ impl Remote {
         } else {
             (self.owner)(&format!("let {name} control Alter")).err().map(|_| "cancelled")
         };
-        let still = lock(&self.pairing).as_ref().is_some_and(|pairing| pairing.id == id && matches!(pairing.stage, Stage::Checking(_)));
-        let code = if still { code } else { Some("cancelled") };
+        let code = if self.checking(Some(id)) { code } else { Some("cancelled") };
         if done.send(code.map_or(Ok(()), Err)).is_err() {
             self.fail(id, "lost");
         } else if let Some(code) = code {
@@ -226,7 +229,7 @@ impl Remote {
         }
         self.changed();
         let name = clean(first["name"].as_str().unwrap_or_default());
-        let mut added = false;
+        let (mut told, mut added) = (false, false);
         let talked = async {
             let sign = sign.ok_or("bad_request")?;
             if first["v"].as_u64().is_none_or(|v| v < 1) {
@@ -260,18 +263,21 @@ impl Remote {
             let phone = store::Phone {
                 name: name.clone(), link: phone.clone(), sign: wire::b64(&sign), push: String::new(), paired_at: at, signed_at: at, seen_at: at, reminded_at: 0, v: 1,
             };
-            self.save(|data| data.add(phone)).map_err(|_| "failed")?;
-            added = true;
-            self.adjust();
             let answer = lock(&self.store).data.as_ref().map(|data| json!({ "ok": true, "v": 1, "relays": data.relays, "pushKey": data.push_public() })).map_err(|_| "failed")?;
             let answer = with(answer, "mac", super::mac_name().into());
+            told = true;
             wire::write(&mut send, &answer).await.map_err(|_| "lost")?;
             let saved = part(&mut recv, &["saved"], SAVED).await.map_err(|_| "lost")?;
-            let mut open = lock(&self.pairing);
-            let pairing = open.as_mut().filter(|pairing| pairing.id == id && matches!(pairing.stage, Stage::Checking(_))).ok_or("cancelled")?;
             if saved["saved"] != true {
                 return Err("lost");
             }
+            if !self.checking(Some(id)) {
+                return Err("cancelled");
+            }
+            self.save(|data| data.add(phone)).map_err(|_| "failed")?;
+            added = true;
+            let mut open = lock(&self.pairing);
+            let pairing = open.as_mut().filter(|pairing| pairing.id == id && matches!(pairing.stage, Stage::Checking(_))).ok_or("cancelled")?;
             pairing.stage = Stage::Done(name.clone());
             pairing.until = now() + SHOWN;
             Ok(())
@@ -279,6 +285,10 @@ impl Remote {
         if let Err(code) = talked {
             if added {
                 let _ = self.remove(&phone, "not saved on the phone");
+            } else if told {
+                let _ = self.save(|data| data.on |= data.phones.is_empty());
+                *lock(&self.removed) = Some(Instant::now());
+                self.adjust();
             }
             let quit = matches!(conn.close_reason(), Some(ConnectionError::ApplicationClosed(closed)) if closed.error_code == link::QUIT);
             let code = if quit { "quit" } else { code };

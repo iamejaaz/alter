@@ -280,11 +280,14 @@ impl Remote {
             self.talks.fetch_sub(1, Ordering::SeqCst);
             return;
         }
+        let checking = self.checking(None);
         let (on, listed) = match &lock(&self.store).data {
             Ok(data) => (data.on, data.phone(&phone).is_some()),
             Err(_) => (false, true),
         };
-        if !listed {
+        if !listed && checking {
+            conn.close(link::ENDED, b"not yet");
+        } else if !listed {
             conn.close(link::REMOVED, b"removed");
             let mut last = lock(&self.unknown);
             if last.is_none_or(|at| at.elapsed() > Duration::from_secs(10)) {

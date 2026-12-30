@@ -242,6 +242,8 @@ fn a_phone_pairs_with_the_code_and_the_number() {
         let ok = line.read().await.unwrap();
         assert_eq!((ok["ok"] == true, ok["relays"].as_array().unwrap().len(), wire::unb64(ok["pushKey"].as_str().unwrap()).unwrap().len()), (true, 2, 65));
         assert_eq!(mac.stage()["stage"], "checking");
+        assert!(mac.remote.state()["phones"].as_array().unwrap().is_empty() && !lock(&mac.remote.store).path.exists());
+        assert!(mac.remote.alpns().iter().all(|name| name != wire::LINK));
         line.write(json!({ "saved": true })).await;
         line.write(json!({ "push": "https://fcm.googleapis.com/fcm/send/abc:def" })).await;
         assert_eq!(line.read().await.unwrap(), json!({ "ok": true }));
@@ -257,7 +259,7 @@ fn a_phone_pairs_with_the_code_and_the_number() {
 fn pairing_ends_on_a_wrong_number_a_refused_touch_or_cancel() {
     many().block_on(async {
         let mac = Mac::new();
-        for (step, code) in [("wrong", "wrong_number"), ("touch", "cancelled"), ("cancel", "cancelled")] {
+        for (step, code) in [("wrong", "wrong_number"), ("touch", "cancelled"), ("cancel", "cancelled"), ("late", "cancelled")] {
             let phone = Phone::new().await;
             let secret = mac.code().await;
             let (mut line, number) = phone.pair(&mac, &secret).await.unwrap();
@@ -266,12 +268,21 @@ fn pairing_ends_on_a_wrong_number_a_refused_touch_or_cancel() {
             match step {
                 "wrong" => mac.remote.confirm(wrong).unwrap(),
                 "touch" => mac.remote.confirm(&number).unwrap(),
+                "late" => {
+                    mac.remote.confirm(&number).unwrap();
+                    assert_eq!(line.read().await.unwrap()["ok"], true);
+                    mac.remote.cancel();
+                    line.write(json!({ "saved": true })).await;
+                }
                 _ => mac.remote.cancel(),
             }
             mac.owner.store(true, Ordering::SeqCst);
             assert_eq!(line.read().await.unwrap()["code"], code);
             assert!(mac.remote.confirm(&number).is_err(), "one try only");
             assert!(mac.remote.state()["phones"].as_array().unwrap().is_empty());
+            if step == "late" {
+                assert_eq!(phone.refused(&mac).await, 1);
+            }
         }
     });
 }
