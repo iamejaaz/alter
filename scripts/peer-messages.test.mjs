@@ -13,7 +13,7 @@ const app = ts.createSourceFile("App.tsx", read("App.tsx"), ts.ScriptTarget.Late
 const auto = app.statements.find((node) => ts.isFunctionDeclaration(node) && node.name?.text === "App")
   .body.statements.find((node) => ts.isVariableStatement(node) && node.declarationList.declarations[0].name.getText() === "autoReply");
 const makeAuto = new Function("dependencies", `
-  const { send, sendToPeer, streamChat, convsRef, settings, updateConversation, setConvInfo, lastPeerInput } = dependencies;
+  const { send, sendToPeer, streamChat, convsRef, settings, updateConversation, setConvInfo, lastPeerInput, withFileNames } = dependencies;
   const AUTO_TURNS = 20, isLocalAgentUrl = url => url.startsWith("codex://"), errText = String;
   ${compile(auto.getText())}
   return autoReply;
@@ -86,13 +86,13 @@ test("restores stored images and surfaces send failure without discarding the me
 });
 
 function fixture({ local = false, send, streamChat } = {}) {
-  const { lastPeerInput, receivePeer } = setup();
+  const { lastPeerInput, receivePeer, withFileNames } = setup();
   const convsRef = { current: receivePeer([{ ...chat(), messages: [{ role: "assistant", content: "Prior private result" }] }], event, "new", null, new Set()) };
   const delivered = [];
   const settings = { activeConnectionId: "other", connections: [{ id: "main", model: "default", baseUrl: local ? "codex://local" : "https://provider.invalid" }] };
   const updateConversation = (_, fn) => { convsRef.current = [fn(convsRef.current[0])]; };
   const autoReply = makeAuto({
-    lastPeerInput, convsRef, settings, updateConversation, setConvInfo: () => {},
+    lastPeerInput, withFileNames, convsRef, settings, updateConversation, setConvInfo: () => {},
     send, streamChat, sendToPeer: async (...args) => { delivered.push(args); return true; },
   });
   const run = () => autoReply(convsRef.current[0], lastPeerInput(convsRef.current[0]), new AbortController());
