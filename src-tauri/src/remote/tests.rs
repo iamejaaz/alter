@@ -241,6 +241,8 @@ fn a_phone_pairs_with_the_code_and_the_number() {
         mac.remote.confirm(&number).unwrap();
         let ok = line.read().await.unwrap();
         assert_eq!((ok["ok"] == true, ok["relays"].as_array().unwrap().len(), wire::unb64(ok["pushKey"].as_str().unwrap()).unwrap().len()), (true, 2, 65));
+        assert_eq!(mac.stage()["stage"], "checking");
+        line.write(json!({ "saved": true })).await;
         line.write(json!({ "push": "https://fcm.googleapis.com/fcm/send/abc:def" })).await;
         assert_eq!(line.read().await.unwrap(), json!({ "ok": true }));
         let kept = std::fs::read_to_string(&lock(&mac.remote.store).path).unwrap();
@@ -277,10 +279,14 @@ fn pairing_ends_on_a_wrong_number_a_refused_touch_or_cancel() {
 #[test]
 fn pairing_tells_apart_a_phone_that_cancels_and_one_that_is_cut() {
     many().block_on(async {
-        for (close, code) in [(5u32, "quit"), (0, "lost")] {
+        for (close, late, code) in [(5u32, false, "quit"), (0, false, "lost"), (0, true, "lost")] {
             let (mac, phone) = (Mac::new(), Phone::new().await);
             let secret = mac.code().await;
-            let (line, _) = phone.pair(&mac, &secret).await.unwrap();
+            let (mut line, number) = phone.pair(&mac, &secret).await.unwrap();
+            if late {
+                mac.remote.confirm(&number).unwrap();
+                assert_eq!(line.read().await.unwrap()["ok"], true);
+            }
             line.conn.close(close.into(), b"");
             for _ in 0..200 {
                 if mac.stage()["stage"] == "failed" {
@@ -289,6 +295,7 @@ fn pairing_tells_apart_a_phone_that_cancels_and_one_that_is_cut() {
                 tokio::time::sleep(Duration::from_millis(20)).await;
             }
             assert_eq!(mac.stage()["code"], code);
+            assert!(mac.remote.state()["phones"].as_array().unwrap().is_empty());
         }
     });
 }

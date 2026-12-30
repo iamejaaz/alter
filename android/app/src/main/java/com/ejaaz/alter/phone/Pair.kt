@@ -267,6 +267,7 @@ class PairScreen(app: Main) : Screen(app) {
             val done = hear(125_000, "expired")
             Store.pair(code.mac.hex(), sealed, secret, done)
             kept = true
+            runCatching { tell(JSONObject().put("saved", true)) }
             go(Step.Done(Store.macName))
             Push.register(app)
             Link.pairing = Link.scope.launch(Dispatchers.IO) {
