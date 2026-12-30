@@ -447,6 +447,7 @@ import {
   storage,
   whenLabel,
   limitResetAt,
+  remember,
   PlanItem,
   isGeminiUrl,
   PROVIDER_PRESETS,
@@ -666,8 +667,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     focusComposer();
     setDraftProjectId(projectId);
     setFolder(dir || null);
-    if (dir) localStorage.setItem("alter.folder", dir);
-    else localStorage.removeItem("alter.folder");
+    remember("alter.folder", dir);
   };
   const [composerFocus, focusComposer] = useReducer((n: number) => n + 1, 0);
   const startChat = () => {
@@ -705,7 +705,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
       paneDismissed.current = true;
     }
     const hide = !hideSidebar;
-    localStorage.setItem("alter.sidebarHidden", hide ? "1" : "0");
+    remember("alter.sidebarHidden", hide ? "1" : "0");
     setSidebarHidden(hide);
   };
   const [planOpen, setPlanOpen] = useState(false);
@@ -877,8 +877,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     if (old.id !== newProjectId || old.folder === projectFolder) return;
     setFolder((f) => {
       if (f !== old.folder) return f;
-      if (projectFolder) localStorage.setItem("alter.folder", projectFolder);
-      else localStorage.removeItem("alter.folder");
+      remember("alter.folder", projectFolder);
       return projectFolder;
     });
   }, [newProjectId, projectFolder]);
@@ -1276,12 +1275,10 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     setDraftProjectId(null);
     setView("chat");
     setActiveProjectId(id);
-    if (id) localStorage.setItem("alter.activeProject", id);
-    else localStorage.removeItem("alter.activeProject");
+    remember("alter.activeProject", id);
     const p = projects.find((x) => x.id === id);
     setFolder(p?.folder || null);
-    if (p?.folder) localStorage.setItem("alter.folder", p.folder);
-    else localStorage.removeItem("alter.folder");
+    remember("alter.folder", p?.folder);
     if (id && (!active || sidebarProject(active, projects)?.id !== id)) setActiveId(null);
   };
 
@@ -1335,7 +1332,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     };
   }, [resizeComposer, fieldKey]);
   useEffect(() => {
-    localStorage.setItem("alter.theme", theme);
+    remember("alter.theme", theme);
     const mq = window.matchMedia("(prefers-color-scheme: light)");
     const apply = () =>
       document.documentElement.setAttribute("data-theme", theme === "system" ? (mq.matches ? "light" : "dark") : theme);
@@ -1382,8 +1379,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     if (!active) return;
     const nextFolder = active.worktree?.source ?? active.folder;
     setFolder(nextFolder || null);
-    if (nextFolder) localStorage.setItem("alter.folder", nextFolder);
-    else localStorage.removeItem("alter.folder");
+    remember("alter.folder", nextFolder);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activeId]);
   useEffect(() => {
@@ -4348,7 +4344,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
       if (dir) {
         setFolder(dir);
         if (summarize) setSummarizeFolder(dir);
-        localStorage.setItem("alter.folder", dir);
+        remember("alter.folder", dir);
         if (active && convErrors[active.id] === FOLDER_GONE) setConvError(active.id, null);
         const old = folderGone.gone && active && !active.worktree ? active.folder : undefined;
         if (active) updateConversation(active.id, (c) => ({ ...c, folder: dir, worktree: undefined, ...(c.folder === dir && !c.worktree ? {} : { claudeSessionId: undefined, fork: undefined }) }));

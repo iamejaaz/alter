@@ -1,5 +1,6 @@
 import { useState, type KeyboardEvent, type PointerEvent } from "react";
 import { startColumnDrag } from "./columnDrag";
+import { remember } from "./store";
 
 export function useSideWidth(key: string, initial: number, min: number, max: number, edge: "left" | "right" = "right") {
   const [width, setWidth] = useState(() => {
@@ -9,7 +10,7 @@ export function useSideWidth(key: string, initial: number, min: number, max: num
   const clamp = (value: number) => Math.min(max, Math.max(min, value));
   const save = (value: number) => {
     setWidth(value);
-    localStorage.setItem(key, String(value));
+    remember(key, String(value));
   };
   const startDrag = (e: PointerEvent<HTMLElement>) => {
     const left = e.currentTarget.parentElement?.getBoundingClientRect().left ?? 0;

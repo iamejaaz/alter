@@ -676,6 +676,13 @@ function keep(key: string, value: unknown): boolean {
   return saved;
 }
 
+export function remember(key: string, value?: string | null) {
+  try {
+    if (value) localStorage.setItem(key, value);
+    else localStorage.removeItem(key);
+  } catch {}
+}
+
 const olderMode = "alter.olderChatMode";
 
 export const storage = {
@@ -743,7 +750,7 @@ export const storage = {
   loadSkills: () => {
     const s = load<Skill[]>("alter.skills", []);
     if (s.length === 0 && !localStorage.getItem("alter.skillsSeeded")) {
-      localStorage.setItem("alter.skillsSeeded", "1");
+      remember("alter.skillsSeeded", "1");
       return STARTER_SKILLS.map((k) => ({ ...k, id: newId() }));
     }
     return s;

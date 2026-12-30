@@ -1,5 +1,6 @@
 import { useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { startColumnDrag } from "../lib/columnDrag";
+import { remember } from "../lib/store";
 
 export default function ResizablePane({ name, className, hidden, onKeyDown, children }: {
   name: string; className: string; hidden?: boolean; onKeyDown?: (event: KeyboardEvent) => void; children: ReactNode;
@@ -26,8 +27,7 @@ export default function ResizablePane({ name, className, hidden, onKeyDown, chil
   const width = clamp(preferred || available * 0.5);
   const save = (value: number) => {
     setPreferred(value);
-    if (value) localStorage.setItem(key, String(value));
-    else localStorage.removeItem(key);
+    remember(key, value ? String(value) : null);
   };
 
   return (
