@@ -1667,7 +1667,10 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
       setInfo(`Message from ${payload.fromName}`);
       for (const { id: file, kind, dataUrl } of payload.attachments ?? []) {
         if (kind !== "image" || !dataUrl) continue;
-        void invoke("save_attachment", { id: file, dataUrl }).then(() => setConversations(prev => storePicture(prev, file)), () => {});
+        void invoke("save_attachment", { id: file, dataUrl }).then(() => {
+          if (convsRef.current.some(c => chatFiles(c).some(a => a.id === file))) setConversations(prev => storePicture(prev, file));
+          else void invoke("delete_attachments", { ids: [file] }).catch(() => {});
+        }, () => {});
       }
     }).then((u) => (gone ? u() : uns.push(u)));
     void listen<{ origMsgId: string; status: string; fromPid: number | null; routeId?: string }>("alter://peer-status", ({ payload }) => {
