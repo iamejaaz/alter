@@ -12,7 +12,7 @@ A message in a Claude Code or API chat can become a routine too. When it starts 
 
 Set **Project or folder** when the task works with files. Each run then starts in that folder. With a project, the run also gets the project's instructions and uses the folder the project has at that moment. If the project was removed or the folder cannot be opened, the routine does not run. It shows the reason in **Routines** and notifies you once. A routine you create from a chat uses that chat's project or folder.
 
-A scheduled run never stops to ask if you trust a folder. In a folder with its own Claude Code settings that you have not trusted yet, it runs with your own settings only. Open the run to trust the folder.
+A scheduled run never stops to ask if you trust a folder. In a folder with its own settings, skills, commands or agents that you have not trusted yet, it runs with your own settings only. Open the run to trust the folder.
 
 A run that fails or reaches a usage limit notifies you. When an interval routine keeps failing in the same way, only the first run notifies you, until a run works again. Each failed run still shows as unread.
 
