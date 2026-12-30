@@ -22,6 +22,7 @@ use tokio::sync::{watch, Semaphore};
 const HANDSHAKES: usize = 16;
 const HANDSHAKE: Duration = Duration::from_secs(5);
 const RELAY_DOWN: Duration = Duration::from_secs(30);
+const TRYING: Duration = Duration::from_secs(10);
 const GOODBYE: Duration = Duration::from_secs(10 * 60);
 const LOG: u64 = 1024 * 1024;
 const DOWNLOAD: &str = "https://github.com/iamejaaz/alter/releases/download/android/Alter.apk";
@@ -40,7 +41,7 @@ struct Live {
 struct Spot {
     stop: watch::Sender<bool>,
     endpoint: Option<Endpoint>,
-    up: bool,
+    up: Option<bool>,
 }
 
 pub(crate) struct Remote {
@@ -159,7 +160,7 @@ impl Remote {
                 continue;
             }
             let (stop, stopped) = watch::channel(false);
-            spots.insert(relay.clone(), Spot { stop, endpoint: None, up: false });
+            spots.insert(relay.clone(), Spot { stop, endpoint: None, up: None });
             tauri::async_runtime::spawn(self.clone().stand(relay, stopped));
         }
         drop(spots);
@@ -184,12 +185,13 @@ impl Remote {
             .map_err(|e| e.to_string())
     }
 
-    fn mark(&self, relay: &str, stopped: &watch::Receiver<bool>, endpoint: Option<Endpoint>, up: bool) -> bool {
+    fn mark(&self, relay: &str, stopped: &watch::Receiver<bool>, endpoint: Option<Endpoint>, up: Option<bool>) -> bool {
         let mut spots = lock(&self.spots);
         if *stopped.borrow() {
             return false;
         }
         let Some(spot) = spots.get_mut(relay) else { return false };
+        let up = up.or(spot.up.map(|_| false));
         let news = spot.up != up;
         (spot.endpoint, spot.up) = (endpoint, up);
         drop(spots);
@@ -207,16 +209,17 @@ impl Remote {
                 Ok(endpoint) => endpoint,
                 Err(problem) => {
                     self.log("", "start", "", &problem);
+                    self.mark(&relay, &stopped, None, Some(false));
                     tokio::select! {
                         _ = tokio::time::sleep(RELAY_DOWN) => continue,
                         _ = stopped.changed() => return,
                     }
                 }
             };
-            if self.mark(&relay, &stopped, Some(endpoint.clone()), false) {
+            if self.mark(&relay, &stopped, Some(endpoint.clone()), None) {
                 endpoint.set_alpns(self.alpns());
                 self.accept(&relay, &endpoint, &mut stopped, &mut patience).await;
-                self.mark(&relay, &stopped, None, false);
+                self.mark(&relay, &stopped, None, None);
             }
             for _ in 0..80 {
                 if self.talks.load(Ordering::SeqCst) == 0 {
@@ -232,7 +235,7 @@ impl Remote {
         let mut home = endpoint.home_relay_status();
         let gate = Arc::new(Semaphore::new(HANDSHAKES));
         let mut tick = tokio::time::interval(Duration::from_millis(500));
-        let mut down = Instant::now();
+        let (began, mut down) = (Instant::now(), Instant::now());
         let (mut wall, mut clock) = (SystemTime::now(), Instant::now());
         loop {
             tokio::select! {
@@ -254,11 +257,12 @@ impl Remote {
                 }
                 _ = tick.tick() => {
                     let up = cfg!(test) || home.get().iter().any(|relay| relay.is_connected());
+                    let failed = began.elapsed() > TRYING || home.get().iter().any(|relay| relay.last_error().is_some());
                     if up {
                         down = Instant::now();
                         *patience = RELAY_DOWN;
                     }
-                    self.mark(relay, stopped, Some(endpoint.clone()), up);
+                    self.mark(relay, stopped, Some(endpoint.clone()), if up { Some(true) } else { failed.then_some(false) });
                     let slept = wall.elapsed().unwrap_or_default().saturating_sub(clock.elapsed()) > Duration::from_secs(10);
                     (wall, clock) = (SystemTime::now(), Instant::now());
                     if slept || down.elapsed() > *patience {
@@ -316,7 +320,8 @@ impl Remote {
         let spots = lock(&self.spots);
         json!({
             "on": data.on, "phones": phones, "awake": data.awake, "relays": data.relays, "ownRelays": data.relays != store::RELAYS,
-            "offline": !spots.is_empty() && spots.values().all(|spot| !spot.up),
+            "offline": !spots.is_empty() && spots.values().all(|spot| spot.up == Some(false)),
+            "connecting": spots.values().any(|spot| spot.up.is_none()) && spots.values().all(|spot| spot.up != Some(true)),
             "pairing": lock(&self.pairing).as_ref().map(pair::Pairing::shown), "app": app,
         })
     }

@@ -233,7 +233,7 @@ export default function RemotePage({ askFirst, onAskFirst, autostart, onAutostar
       {error && <p role="alert" ref={inView} className="py-2 text-[0.8125rem] text-[var(--danger)]">{error}</p>}
       {!!phones.length && !steps && (
         <>
-          <Row title="Remote control" desc={!remote.on ? "Off. No phone can open your chats." : remote.offline ? "On, but your Mac has no internet right now." : "On. The phones below can open your chats."}
+          <Row title="Remote control" desc={!remote.on ? "Off. No phone can open your chats." : remote.connecting ? "Connecting…" : remote.offline ? "On, but your Mac has no internet right now." : "On. The phones below can open your chats."}
             control={<Switch title="Remote control" label="Remote control" on={!!remote.on} onChange={() => void run("remote_switch", { on: !remote.on })} />} />
           <Row title="Your phones" desc="A phone that sends nothing for 14 days is removed by itself." control={<button type="button" className={action} onClick={() => { setError(""); setGetting(true); }}>Add another phone</button>}>
             <ul className="divide-y divide-[var(--bd-soft)] rounded-lg border border-[var(--bd)]">

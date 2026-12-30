@@ -18,6 +18,7 @@ export interface RemoteState {
   relays?: string[];
   ownRelays?: boolean;
   offline?: boolean;
+  connecting?: boolean;
   pairing?: Pairing | null;
   app: { url: string; qr: string[] };
 }

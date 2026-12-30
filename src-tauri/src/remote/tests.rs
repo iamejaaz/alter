@@ -79,7 +79,7 @@ impl Mac {
 
     async fn address(&self) -> EndpointAddr {
         for _ in 0..200 {
-            let found = lock(&self.remote.spots).values().find_map(|spot| spot.endpoint.clone().filter(|_| spot.up));
+            let found = lock(&self.remote.spots).values().find_map(|spot| spot.endpoint.clone().filter(|_| spot.up == Some(true)));
             if let Some(endpoint) = found {
                 let port = endpoint.bound_sockets().iter().find(|at| at.is_ipv4()).unwrap().port();
                 return EndpointAddr::new(endpoint.id()).with_ip_addr(([127, 0, 0, 1], port).into());

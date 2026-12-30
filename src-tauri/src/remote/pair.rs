@@ -88,7 +88,7 @@ impl Remote {
         let mut news = self.ready.subscribe();
         self.adjust();
         self.changed();
-        let up = || relays.iter().find(|relay| lock(&self.spots).get(*relay).is_some_and(|spot| spot.up)).cloned();
+        let up = || relays.iter().find(|relay| lock(&self.spots).get(*relay).is_some_and(|spot| spot.up == Some(true))).cloned();
         let relay = timeout(Duration::from_secs(12), async {
             loop {
                 if let Some(relay) = up() {
