@@ -2150,10 +2150,14 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
       return `${connLabel(settings)}'s provider is down or overloaded right now (${raw.match(/\b5\d\d\b/)?.[0] ?? "server error"}). This is on their side. Try again later${others ? ", or switch to another connection below" : ""}.`;
     if (/\b401\b|invalid.?api|valid api key|unauthor|no auth/i.test(raw))
       return "The API key was rejected. Check the key for this connection in Settings.";
-    if (/\b404\b/.test(raw) || (!isLocalAgentUrl(settings.baseUrl) && /model.?not.?(?:exist|found)/i.test(raw)))
+    const sentence = providerSentence(raw);
+    const elsewhere = !isLocalAgentUrl(settings.baseUrl) && /^HTTP 404\b/.test(raw) && !/\bmodels?\b|model_/i.test(raw) && !(settings.model && raw.includes(settings.model));
+    if (elsewhere && /^\s*(?:<|$)|\b(?:url|path|route|page)\b|^not.?found\b/i.test(sentence ?? raw.replace(/^HTTP 404\s*—/, "")))
+      return "Nothing answers at the address of this connection (HTTP 404). Check its Base URL in Settings, for example whether /v1 is missing at the end.";
+    if ((/\b404\b/.test(raw) && !elsewhere) || (!isLocalAgentUrl(settings.baseUrl) && /model.?not.?(?:exist|found)/i.test(raw)))
       return `This provider doesn't have that model. Choose ${usual && usual !== settings.model ? `${usual} in the model menu, or another one` : "another one"} in Settings.`;
     const most = raw.includes(" error output:\n") ? 600 : 240;
-    raw = providerSentence(raw) ?? raw;
+    raw = sentence ?? raw;
     return raw.length > most ? raw.slice(0, most) + "…" : raw;
   };
 
