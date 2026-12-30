@@ -607,6 +607,9 @@ function MemoryText({ text, save }: { text: string; save: (typed: string) => boo
   );
 }
 
+const leftForms = new Set<string>();
+let shownForm: ConnectionForm | null = null;
+
 const nothingSetUp = (conns: Connection[]) => conns.length === 0 || (conns.length === 1 && conns[0].name === "Default" && !conns[0].apiKey &&
   conns[0].baseUrl === DEFAULT_SETTINGS.baseUrl);
 
@@ -1022,9 +1025,9 @@ export default function SettingsPanel({ connectorProblems, apps, onPluginsChange
     const left = formNow.current;
     if (!closed.current || left?.id !== id || envChanged(left)) return;
     const status = await checkLogin(isCodexUrl(left.baseUrl) ? "codex" : "claude", left.alterProfile || false, true);
-    const reopened = openApply.current && connectionDraft.current?.id === id;
-    if (!status?.installed || status.signedIn !== true || reopened) return;
+    if (!status?.installed || status.signedIn !== true || leftForms.has(id)) return;
     const { alterProfile, claudeInChrome, baseUrl, model } = left;
+    if (shownForm?.isNew && shownForm.baseUrl === baseUrl && (shownForm.alterProfile || false) === (alterProfile || false)) return;
     const conn: Connection = { id, alterProfile, claudeInChrome, name: left.name.trim() || model, baseUrl, apiKey: "", model };
     applyClosed((s) => {
       const saved = s.connections ?? [];
@@ -1046,7 +1049,11 @@ export default function SettingsPanel({ connectorProblems, apps, onPluginsChange
   };
   React.useLayoutEffect(() => {
     openApply.current = applySettings;
-    return () => { openApply.current = null; };
+    shownForm = form;
+    return () => {
+      openApply.current = null;
+      shownForm = null;
+    };
   });
   const applyAlways: ApplySettings = (edit) => (closed.current ? applyClosed(edit) : applySettings(edit));
   useEffect(() => {
@@ -1417,6 +1424,7 @@ export default function SettingsPanel({ connectorProblems, apps, onPluginsChange
                 editing.isNew || !saved || saved.name !== editing.name || saved.baseUrl !== editing.baseUrl || saved.apiKey !== editing.apiKey || isSystemKey(saved.apiKey) !== !!editing.systemKey || saved.model !== editing.model || !!saved.claudeInChrome !== !!editing.claudeInChrome || envChanged(editing);
               leaveForm.current = async () => {
                 if (connectionDraft.current && dirty && !(await confirmDialog("Discard your changes to this connection?", { confirmLabel: "Discard", destructive: true }))) return;
+                leftForms.add(editing.id);
                 editConnection(null);
               };
               const canSave = !savingKey && !checkingKey && !testing && !needsLogin && !needsCli && dirty && !problem && !envIssue;
