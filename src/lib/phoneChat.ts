@@ -27,10 +27,23 @@ export const withoutLookalikes = (text: string, joined = HOSTLIKE) => showAlike(
 
 export const rawOf = (ask: ToolAsk, folder?: string | null) => JSON.stringify([ask.tool, ask.input, ask.folder ?? folder ?? null]);
 
+const shownText = (text = "") => withoutLookalikes(plainText(text.replace(/(\p{Extended_Pictographic})[\uFE0F\u200D]+/gu, "$1")));
+
+export const givenAnswers = (ask: ToolAsk, answers: Record<string, unknown> = {}) => Object.fromEntries((ask.questions ?? []).map(q => {
+  const said = (q.options ?? []).reduce((text, { label }) => shownText(label) === label ? text : text.split(shownText(label)).join(label), String(answers[shownText(q.question)] ?? ""));
+  return [q.question, said.trim()];
+}));
+
 export function phoneCardOf(ask: ToolAsk, id: string, folder?: string | null): PhoneCard {
   const { always: _, ...card } = cardOf(ask, id, folder);
   const raw = rawOf(ask, folder);
-  if (card.kind === "question") return { ...card, note: "", raw };
+  if (card.kind === "question") {
+    const questions = card.questions.map(q => ({
+      ...q, question: shownText(q.question), header: shownText(q.header), options: q.options.map(o => ({ label: shownText(o.label), description: shownText(o.description) })),
+    }));
+    const here = card.here && JSON.stringify(questions).length <= MAX_DETAIL;
+    return { ...card, title: shownText(card.title).slice(0, 300), questions: here ? questions : [], here, note: "", raw };
+  }
   const safe = (text: string) => withoutLookalikes(plainText(text), card.kind === "command" ? /\S+/g : undefined);
   const detail = safe(detailOf(ask, card.kind, folder, true));
   const note = card.kind === "command" ? safe(str(ask.input.description)) : "";

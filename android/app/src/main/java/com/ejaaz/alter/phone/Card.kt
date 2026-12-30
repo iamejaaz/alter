@@ -129,7 +129,7 @@ class Card(private val app: Main, private val chat: String, private val ask: Ask
         }.at(t = 12))
         if (ask.note.isNotBlank()) {
             inside.addView(app.label(look, 13f, look.dim, true, "Written by the AI").at(t = 14))
-            inside.addView(app.label(look, 15f, look.dim, content = shortened(ask.note)).at(t = 4))
+            inside.addView(app.label(look, 15f, look.dim, content = ordered(shortened(ask.note))).at(t = 4))
         }
         if (!possible) inside.addView(app.label(look, 15f, look.warn, content = when {
             ask.kind == "question" -> "This question is too long for the phone. Answer it in Alter on your Mac."
@@ -168,7 +168,7 @@ class Card(private val app: Main, private val chat: String, private val ask: Ask
         inside.removeAllViews()
         while (childCount > 1) removeViewAt(1)
         if (ask.questions.size > 1) inside.addView(app.label(look, 13f, look.dim, true, "Question ${at + 1} of ${ask.questions.size}").at(b = 6))
-        head(shortened(q.question))
+        head(ordered(shortened(q.question)))
         if (q.several) inside.addView(app.label(look, 14f, look.dim, content = "You can choose more than one.").at(t = 4))
         val next = app.button(look, if (at == ask.questions.size - 1) "Answer" else "Next") { forward() }
         val marks = ArrayList<() -> Unit>()
@@ -179,8 +179,8 @@ class Card(private val app: Main, private val chat: String, private val ask: Ask
         val field = EditText(app)
         q.options.forEach { o ->
             val dot = app.icon(R.drawable.ic_check, look.ground).apply { pad(2, 2, 2, 2) }
-            val row = app.row(dot.at(20, 20, r = 14), app.column(app.label(look, 16f, content = shortened(o.label))).apply {
-                if (o.description.isNotBlank()) addView(app.label(look, 14f, look.dim, content = shortened(o.description)).at(t = 2))
+            val row = app.row(dot.at(20, 20, r = 14), app.column(app.label(look, 16f, content = ordered(shortened(o.label)))).apply {
+                if (o.description.isNotBlank()) addView(app.label(look, 14f, look.dim, content = ordered(shortened(o.description))).at(t = 2))
             }.at(0, WRAP, 1f))
             row.minimumHeight = dp(52)
             row.pad(14, 10, 14, 10)
@@ -268,7 +268,7 @@ class Card(private val app: Main, private val chat: String, private val ask: Ask
             val question = ask.kind == "question"
             val id = UUID.randomUUID().toString()
             val reply = when {
-                question -> Link.signed(app, Touch(if (yes) "Send this answer?" else "Skip this question?", if (yes) shortened(ask.title).take(120) else "The AI then decides by itself"), id, "answer",
+                question -> Link.signed(app, Touch(if (yes) "Send this answer?" else "Skip this question?", if (yes) ordered(shortened(ask.title).take(120)) else "The AI then decides by itself"), id, "answer",
                     "chat" to chat, "ask" to ask.id, "allow" to yes, *(if (answers != null) arrayOf("answers" to answers) else emptyArray()))
                 yes -> Link.signed(app, Touch("Allow this step?", ordered(shortened(ask.title).take(120))), id, "answer", "chat" to chat, "ask" to ask.id, "allow" to true, "card" to ask.card, "shown" to shownHash(ask))
                 else -> Link.ask("answer", "chat" to chat, "ask" to ask.id, "allow" to false)

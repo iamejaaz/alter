@@ -146,6 +146,20 @@ test("an answer from the phone fits only the step it was made for", async () => 
   assert.deepEqual(state.answered, [{ behavior: "allow", updatedInput: { command: "ls" } }]);
 });
 
+test("a question shows odd letters as codes and its answer keeps the real words", async () => {
+  const { state, ask } = app([chat({ activeRun: { id: "r9" } })]);
+  const [question, label] = ["Copy to \u0441\u043e\u0441\u043e.com?", "p\u0430ypal.com\u202e"];
+  const questions = [{ question, header: "H", multiSelect: true, options: [{ label, description: "\u200bx" }, { label: "\u26a0\ufe0f No" }] }];
+  state.asks.c1 = [{ id: "x", tool: "AskUserQuestion", input: { questions }, questions, suggestions: [] }];
+  await ask({ do: "open", chat: "c1" });
+  const shown = calls.filter(([name]) => name === "panel_publish").pop()[1].view.asks[0];
+  assert.doesNotMatch(JSON.stringify(shown.questions), /[\u0400-\u04ff\u200b-\u202e\ufe0f]/);
+  assert.equal(shown.title, shown.questions[0].question);
+  assert.equal(shown.questions[0].options[1].label, "\u26a0 No");
+  await ask({ do: "answer", chat: "c1", ask: shown.id, allow: true, raw: shown.raw, answers: { [shown.questions[0].question]: `${shown.questions[0].options[0].label}, ${shown.questions[0].options[1].label}, more` } });
+  assert.deepEqual(state.answered.pop().updatedInput.answers, { [question]: `${label}, \u26a0\ufe0f No, more` });
+});
+
 test("the phone gets twenty messages with their places and ids", () => {
   const messages = Array.from({ length: 50 }, (_, i) => ({ role: i % 2 ? "assistant" : "user", content: `m${i}`, createdAt: i, req: i === 48 ? "r1" : undefined }));
   const view = phoneViewOf({ chat: chat({ messages, queue: [{ text: "later", req: "r2" }, { text: "fix", autoFixPr: "x" }] }), cards: [], running: false, connected: true, mode: "auto" });

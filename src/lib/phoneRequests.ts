@@ -4,7 +4,7 @@ import { hasWords } from "./chatSearch";
 import { isFolderGone } from "./folderGone";
 import { createDesk, cut, notReady, Refused, SKIPPED, type PanelRequest, type Queued, type StartApp } from "./panelRequests";
 import { onPhone } from "./onPhone";
-import { olderOf, phoneCardOf, phoneViewOf, rawOf } from "./phoneChat";
+import { givenAnswers, olderOf, phoneCardOf, phoneViewOf, rawOf } from "./phoneChat";
 import { usualEffort, type Conversation, type Mode } from "./store";
 
 export interface PhoneApp extends StartApp {
@@ -180,7 +180,7 @@ export function createPhone(now: () => PhoneApp) {
     if (allow && !card.here) throw new Refused("not_here", "Open this step on the Mac.");
     let response: Record<string, unknown> = { behavior: "deny", message: card.kind === "question" ? "The user skipped the question. Use your best judgment and say what you assumed." : "The user denied this action." };
     if (allow) {
-      const answers = card.kind === "question" && Object.fromEntries(card.questions.map(q => [q.question, String(r.answers?.[q.question] ?? "").trim() || SKIPPED]));
+      const answers = card.kind === "question" && Object.fromEntries(Object.entries(givenAnswers(ask, r.answers)).map(([question, said]) => [question, said || SKIPPED]));
       response = { behavior: "allow", updatedInput: answers ? { ...ask.input, answers } : ask.input };
     }
     if (!now().respond(id, ask, response)) throw new Refused("gone", "Already answered.");
