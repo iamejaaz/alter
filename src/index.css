@@ -178,10 +178,6 @@ body,
 .drawing > button:hover {
   color: var(--txt);
 }
-.code-block {
-  content-visibility: auto;
-  contain-intrinsic-size: auto calc(var(--columns) * 1ch + 2.75rem) auto calc(var(--lines) * 1.25rem);
-}
 .file-ref {
   cursor: pointer;
 }
