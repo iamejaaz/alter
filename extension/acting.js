@@ -5,6 +5,8 @@
   let sign;
   let timer;
   let removed = 0;
+  let cleared = 0;
+  let inDialog = false;
   let shown = false;
   const hide = () => {
     clearTimeout(timer);
@@ -36,7 +38,10 @@
     host.attachShadow({ mode: "closed" }).append(sign);
     new MutationObserver((changes) => {
       if (!shown || (host.isConnected && !changes.some((one) => one.type === "attributes"))) return;
-      if (!host.isConnected && !host.parentNode && ++removed === 5) chrome.runtime.sendMessage({ type: "tabs-sign-removed" }).catch(() => {});
+      if (!host.isConnected && !host.parentNode) {
+        if (inDialog) cleared++;
+        else if (++removed === 5) chrome.runtime.sendMessage({ type: "tabs-sign-removed" }).catch(() => {});
+      }
       if (removed < 5) place();
     }).observe(document, { childList: true, subtree: true, attributes: true, attributeFilter: ["open"] });
   };
@@ -48,9 +53,11 @@
   };
   const place = () => {
     const dialog = topDialog();
-    const home = dialog || document.documentElement;
+    if (!dialog) cleared = 0;
+    inDialog = !!dialog && cleared < 5;
+    const home = inDialog ? dialog : document.documentElement;
     if (host.parentNode !== home) home.append(host);
-    if (dialog && !host.matches(":popover-open")) host.showPopover();
+    if (inDialog && !host.matches(":popover-open")) host.showPopover();
   };
   const painted = () => new Promise((done) => {
     requestAnimationFrame(() => requestAnimationFrame(done));
