@@ -187,7 +187,7 @@ class Mono(private val scale: Float) : MetricAffectingSpan() {
 }
 
 class Web(val url: String, private val color: Int) : ClickableSpan() {
-    override fun onClick(view: View) = Main.now?.let { it.sheet(linkSheet(it, url)) } ?: Unit
+    override fun onClick(view: View) = Main.now?.let { it.sheet { linkSheet(it, url) } } ?: Unit
     override fun updateDrawState(p: TextPaint) {
         p.color = color
         p.isUnderlineText = true

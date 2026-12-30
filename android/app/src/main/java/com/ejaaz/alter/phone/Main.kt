@@ -50,6 +50,7 @@ class Main : Activity() {
     private val stack = ArrayList<Screen>()
     private var edge = Edge(0, 0, 0, 0, 0)
     private var sheet: Sheet? = null
+    private var making: (() -> Sheet)? = null
     private var entered = false
     private var backing: Any? = null
     private var sliding = false
@@ -208,11 +209,11 @@ class Main : Activity() {
         if (yes) window.addFlags(WindowManager.LayoutParams.FLAG_SECURE) else window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
     }
 
-    fun sheet(next: Sheet) {
+    fun sheet(still: Boolean = false, make: () -> Sheet) {
         closeSheet()
         closeKeyboard()
-        sheet = next
-        next.open(root, edge)
+        making = make
+        sheet = make().also { it.open(root, edge, still) }
         pages.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
         backing()
     }
@@ -220,6 +221,7 @@ class Main : Activity() {
     fun closeSheet() {
         val old = sheet ?: return
         sheet = null
+        making = null
         old.close()
         pages.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_AUTO
         backing()
@@ -295,10 +297,7 @@ class Main : Activity() {
             if (i < stack.size - 1) s.view.visibility = View.INVISIBLE
             s.changed()
         }
-        sheet?.let {
-            sheet = null
-            backing()
-        }
+        making?.let { sheet(true, it) }
         root.requestApplyInsets()
     }
 

@@ -115,13 +115,13 @@ class SettingsScreen(app: Main) : Screen(app) {
 
     private fun ask() {
         val up = Link.state == Link.State.UP
-        app.sheet(Sheet(app, "Disconnect this phone?", if (up) "Your chats stay on your Mac. To use this app again, scan a new code." else "Your Mac is not reachable now, so also remove this phone in Alter: Settings, Remote control. Your chats stay on your Mac.") {
+        app.sheet { Sheet(app, "Disconnect this phone?", if (up) "Your chats stay on your Mac. To use this app again, scan a new code." else "Your Mac is not reachable now, so also remove this phone in Alter: Settings, Remote control. Your chats stay on your Mac.") {
             addView(app.button(look, "Disconnect", Kind.DANGER) {
                 app.closeSheet()
                 leave()
             }.at(t = 20))
             addView(app.button(look, "Cancel", Kind.QUIET) { app.closeSheet() }.apply { gravity = Gravity.CENTER }.at(t = 4))
-        })
+        } }
     }
 
     private fun leave() = Link.scope.launch {

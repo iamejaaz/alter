@@ -56,11 +56,11 @@ class Sheet(private val app: Main, title: String, text: CharSequence = "", priva
         panel.requestLayout()
     }
 
-    fun open(root: ViewGroup, e: Edge) {
+    fun open(root: ViewGroup, e: Edge, still: Boolean) {
         root.addView(all, FILL, FILL)
         edge(e)
         head.post { head.sendAccessibilityEvent(AccessibilityEvent.TYPE_VIEW_FOCUSED) }
-        if (all.calm()) return
+        if (still || all.calm()) return
         shade.alpha = 0f
         shade.animate().alpha(1f).setDuration(180)
         panel.translationY = app.dp(240).toFloat()

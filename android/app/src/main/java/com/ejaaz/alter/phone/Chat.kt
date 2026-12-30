@@ -38,10 +38,10 @@ val MODES = mapOf(
 
 fun modeSheet(app: Main, mode: String, more: String) {
     val (name, about) = MODES[mode] ?: return
-    app.sheet(Sheet(app, name, about) {
+    app.sheet { Sheet(app, name, about) {
         addView(app.label(app.look, 15f, app.look.dim, content = more).at(t = 12))
         addView(app.button(app.look, "OK", Kind.PLAIN) { app.closeSheet() }.at(t = 20))
-    })
+    } }
 }
 
 private sealed class Line(val type: Int) {
@@ -409,13 +409,13 @@ class ChatScreen(app: Main, val chat: String) : Screen(app) {
     private fun changedMode(text: String, now: String) {
         if (field.text.isBlank()) field.setText(text)
         val (name, about) = MODES[now] ?: return
-        app.sheet(Sheet(app, "This chat is now in $name", "$about Send your message now?") {
+        app.sheet { Sheet(app, "This chat is now in $name", "$about Send your message now?") {
             addView(app.button(look, "Send") {
                 app.closeSheet()
                 send(text, now)
             }.at(t = 20))
             addView(app.button(look, "Do not send", Kind.QUIET) { app.closeSheet() }.at(t = 4))
-        })
+        } }
     }
 
     private fun stop() {
@@ -458,17 +458,17 @@ class ChatScreen(app: Main, val chat: String) : Screen(app) {
     private fun hold(p: Int): Boolean {
         if (out(p) != null) { tap(p); return true }
         val m = message(p) ?: return false
-        app.sheet(Sheet(app, if (m.mine) "Your message" else "Answer", if (m.at > 0) app.dayAndTime(m.at).replaceFirstChar { it.uppercase() } else "") {
+        app.sheet { Sheet(app, if (m.mine) "Your message" else "Answer", if (m.at > 0) app.dayAndTime(m.at).replaceFirstChar { it.uppercase() } else "") {
             addView(View(app).at(h = 8))
             action(app, R.drawable.ic_copy, "Copy") { app.copy(m.text) }
             action(app, R.drawable.ic_select, "Select a part") { app.push(TextScreen(app, m.text, !m.mine, lines.getOrNull(p)?.key?.substringAfter('.', "")?.toIntOrNull() ?: 0)) }
-        })
+        } }
         return true
     }
 
     private fun tap(p: Int) {
         val o = out(p)?.takeIf { it.going == Going.FAILED } ?: return
-        app.sheet(Sheet(app, "This message was not sent", o.why.ifBlank { "The connection was cut before it reached your Mac." }) {
+        app.sheet { Sheet(app, "This message was not sent", o.why.ifBlank { "The connection was cut before it reached your Mac." }) {
             addView(View(app).at(h = 8))
             action(app, R.drawable.ic_send, "Send it again") { send(o.text, talk?.mode ?: o.mode, o) }
             action(app, R.drawable.ic_copy, "Put it back in the message box") {
@@ -476,7 +476,7 @@ class ChatScreen(app: Main, val chat: String) : Screen(app) {
                 Store.forget(o)
             }
             action(app, R.drawable.ic_trash, "Delete it", look.danger) { Store.forget(o) }
-        })
+        } }
     }
 
     private fun words(text: String): CharSequence = formatted[text] ?: inline.of(text).also {
