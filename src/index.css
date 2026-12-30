@@ -309,6 +309,8 @@ input {
 
 .composer-text,
 .message-quote,
+.waiting-text,
+.waiting-text :is(blockquote, textarea),
 .chat-bubble .folded-text > div {
   unicode-bidi: plaintext;
 }

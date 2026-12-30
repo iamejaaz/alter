@@ -6186,7 +6186,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
               {active?.followUps?.map(m => {
                 const uncertain = m.uncertain || liveRun?.id !== m.runId;
                 return <div key={m.id} className="flex flex-col items-end gap-1">
-                  <div className="max-w-[80%] whitespace-pre-wrap rounded-xl bg-[var(--panel-2)] px-4 py-2.5 text-sm [overflow-wrap:anywhere]">{m.quote && <blockquote className="mb-1 truncate border-l-2 pl-2 text-xs text-[var(--txt-dim)]">{m.quote}</blockquote>}<LinkedText text={m.text} /></div>
+                  <div className="waiting-text max-w-[80%] whitespace-pre-wrap rounded-xl bg-[var(--panel-2)] px-4 py-2.5 text-sm [overflow-wrap:anywhere]">{m.quote && <blockquote className="mb-1 truncate border-l-2 pl-2 text-xs text-[var(--txt-dim)]">{m.quote}</blockquote>}<LinkedText text={m.text} /></div>
                   {!uncertain && <span role="status" className="text-xs text-[var(--txt-dim)]">Waiting for {liveRun?.provider === "codex" ? "Codex" : "Claude"} to read this…</span>}
                   {uncertain && <div className="flex items-center gap-2 text-xs text-[var(--txt-dim)]" role="status">
                     {scheduled.some(x => x.convId === active.id && x.resume?.pendingIds?.includes(m.id))
@@ -6215,7 +6215,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
               {activeId &&
                 (active?.queue ?? []).map((q, k) => (
                   <div key={`q${k}`} className="flex justify-end animate-fade-up">
-                    <div className="max-w-[80%] rounded-xl border border-dashed border-[var(--bd)] px-4 py-2.5 text-sm leading-[1.5] whitespace-pre-wrap [overflow-wrap:anywhere] text-[var(--txt-dim)] [transform:translateZ(0)]">
+                    <div className="waiting-text max-w-[80%] rounded-xl border border-dashed border-[var(--bd)] px-4 py-2.5 text-sm leading-[1.5] whitespace-pre-wrap [overflow-wrap:anywhere] text-[var(--txt-dim)] [transform:translateZ(0)]">
                       <span className="mb-1 flex flex-wrap items-center justify-between gap-x-3 gap-y-0.5 text-xs text-[var(--txt-faint)]">
                         {active.queueHeld ? active.queueHeld === "limit" ? "Paused at usage limit" : "Queue paused" : activeStreaming ? q.autoFixPr ? "Auto-fix will run after this turn" : runUnchanged && liveRun.provider === "api" && canSteer(q) ? "Will be read after the current step" : "Queued until this turn finishes" : "Choose a connection to send this message"}
                         <span className="ml-auto flex items-center gap-2 whitespace-nowrap">
@@ -6262,7 +6262,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
                       setChangingTime(null);
                       e.currentTarget.querySelector<HTMLElement>("button[aria-expanded=true]")?.focus();
                     }}>
-                    <div className="max-w-[80%] rounded-xl border border-dashed border-[var(--bd)] px-4 py-2.5 text-sm leading-[1.5] whitespace-pre-wrap [overflow-wrap:anywhere] text-[var(--txt-dim)] [transform:translateZ(0)]">
+                    <div className="waiting-text max-w-[80%] rounded-xl border border-dashed border-[var(--bd)] px-4 py-2.5 text-sm leading-[1.5] whitespace-pre-wrap [overflow-wrap:anywhere] text-[var(--txt-dim)] [transform:translateZ(0)]">
                       <span className="mb-1 flex flex-wrap items-center justify-between gap-x-3 gap-y-0.5 text-xs text-[var(--txt-faint)]">
                         {item.editDraft !== undefined ? `Paused · ${whenLabel(item.at)}` : resumePaused(item) ? "Resume paused" : item.resume ? `Resumes ${whenLabel(item.at)}` : item.at <= Date.now() ? "Sends when this turn finishes" : `Sends ${whenLabel(item.at)}`}
                         {item.peer && <span className="normal-case tracking-normal">→ {item.peer.name}</span>}
