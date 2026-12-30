@@ -1338,6 +1338,11 @@ fn chat_event(line: &str) -> ChatEvent {
     ChatEvent::Idle
 }
 
+fn error_body(text: &str, most: usize) -> &str {
+    let most = if text.trim_start().starts_with(['{', '[']) { most.max(8000) } else { most };
+    text.char_indices().nth(most).map_or(text, |(at, _)| &text[..at])
+}
+
 #[tauri::command]
 async fn stream_chat(
     state: tauri::State<'_, ChatCancel>,
@@ -1363,7 +1368,7 @@ async fn stream_chat(
             let wait = resp.headers().get("retry-after").and_then(|v| v.to_str().ok()?.parse::<u32>().ok())
                 .map(|s| format!(" Retry after {s}s.")).unwrap_or_default();
             let text = resp.text().await.unwrap_or_default();
-            return Err(format!("HTTP {} — {}{wait}", status.as_u16(), text.chars().take(if status.as_u16() == 429 { 2000 } else { 400 }).collect::<String>()));
+            return Err(format!("HTTP {} — {}{wait}", status.as_u16(), error_body(&text, if status.as_u16() == 429 { 2000 } else { 400 })));
         }
         Ok(resp)
     };
@@ -4866,7 +4871,7 @@ async fn test_connection(url: String, api_key: String, model: String) -> Result<
         let status = resp.status();
         let text = resp.text().await.unwrap_or_default();
         if !status.is_success() {
-            return Err(format!("HTTP {} — {}", status.as_u16(), text.chars().take(400).collect::<String>()));
+            return Err(format!("HTTP {} — {}", status.as_u16(), error_body(&text, 400)));
         }
         validate_chat_test(&text)?;
         return Ok(format!("Connected — \"{}\" responded.", model).into());
@@ -4887,7 +4892,7 @@ async fn test_connection(url: String, api_key: String, model: String) -> Result<
     let status = resp.status();
     let text = resp.text().await.unwrap_or_default();
     if !status.is_success() {
-        return Err(format!("HTTP {} — {}", status.as_u16(), text.chars().take(300).collect::<String>()));
+        return Err(format!("HTTP {} — {}", status.as_u16(), error_body(&text, 300)));
     }
     let json: serde_json::Value = serde_json::from_str(&text).unwrap_or(serde_json::json!({}));
     let models: Vec<String> = json["data"]
