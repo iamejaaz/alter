@@ -6342,6 +6342,7 @@ pub fn run() {
             Some(vec!["--background"]),
         ))
         .plugin(tauri_plugin_global_shortcut::Builder::new().build())
+        .plugin(html_preview::guard())
         .register_uri_scheme_protocol(html_preview::SCHEME, |_, request| html_preview::serve(&request))
         .invoke_handler(tauri::generate_handler![
             html_preview::preview_html,
