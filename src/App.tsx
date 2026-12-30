@@ -5752,7 +5752,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
         }}
       >
         {dropping && (
-          <div className="pointer-events-none absolute inset-3 z-40 flex items-center justify-center rounded-2xl border-2 border-dashed border-[var(--txt-faint)] bg-[var(--bg)]/80 text-sm text-[var(--txt)]">
+          <div className="pointer-events-none absolute inset-3 z-40 flex items-center justify-center rounded-2xl border-2 border-dashed border-[var(--txt-faint)] bg-[color-mix(in_srgb,var(--bg)_90%,transparent)] text-sm text-[var(--txt)]">
             Drop to attach
           </div>
         )}
