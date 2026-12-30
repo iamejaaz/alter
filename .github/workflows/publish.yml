@@ -134,7 +134,8 @@ jobs:
                 ;;
             esac
           done
-          gh release create "$tag" "${files[@]}" --draft --target "$GITHUB_SHA" --title "Alter $tag" --generate-notes
+          gh release create "$tag" "${files[@]}" --draft --target "$GITHUB_SHA" --title "Alter $tag" \
+            --generate-notes --notes-start-tag "$(gh release view --json tagName --jq .tagName)"
           gh release edit "$tag" --draft=false --latest
       - name: Remove the draft with the unsigned Mac files
         if: steps.mac.outputs.source == 'local'
