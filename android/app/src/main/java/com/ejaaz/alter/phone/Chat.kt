@@ -286,8 +286,9 @@ class ChatScreen(app: Main, val chat: String) : Screen(app) {
         for (m in t.messages.values) {
             at(t, m.i, m.at, before, out)
             if (m.at > 0) before = m.at
+            val files = if (m.files.isEmpty()) "" else "${m.files}. See it on your Mac."
             if (m.mine) {
-                if (m.text.isNotBlank()) out += Line.Mine("m${m.i}", m.text, "", false, false, m.i)
+                if (m.text.isNotBlank() || files.isNotEmpty()) out += Line.Mine("m${m.i}", m.text, files, false, false, m.i)
             } else {
                 val blocks = m.blocks ?: (if (t.running && m === last) Blocks.live(m.text) else Blocks.of(m.text)).also { m.blocks = it }
                 blocks.forEachIndexed { n, b ->
@@ -305,6 +306,7 @@ class ChatScreen(app: Main, val chat: String) : Screen(app) {
             }
             val shown = if (m.mine) 0 else m.blocks?.size ?: 0
             t.did.forEachIndexed { d, it -> if (it.i == m.i && it.block >= shown) out += Line.Note("did$d", it.text, false) }
+            if (!m.mine && files.isNotEmpty()) out += Line.Note("m${m.i}.files", files, false)
             if (m.cut) out += Line.Note("m${m.i}.cut", "Open on the Mac for the rest.", false)
         }
         val late = !t.fresh && Link.state == Link.State.UP && SystemClock.elapsedRealtime() - t.asked > SLOW
@@ -510,7 +512,7 @@ class ChatScreen(app: Main, val chat: String) : Screen(app) {
 
     private fun hold(p: Int): Boolean {
         if (out(p) != null) { tap(p); return true }
-        val m = message(p) ?: return false
+        val m = message(p)?.takeIf { it.text.isNotBlank() } ?: return false
         app.sheet { Sheet(app, if (m.mine) "Your message" else "Answer", if (m.at > 0) app.dayAndTime(m.at).replaceFirstChar { it.uppercase() } else "") {
             addView(View(app).at(h = 8))
             action(app, R.drawable.ic_copy, "Copy") { app.copy(m.text) }
@@ -584,13 +586,14 @@ class ChatScreen(app: Main, val chat: String) : Screen(app) {
             is Line.Mine -> (view as LinearLayout).let {
                 val text = it.getChildAt(0) as TextView
                 text.text = line.text
+                text.show(line.text.isNotBlank())
                 text.alpha = if (line.faded) .7f else 1f
                 (it.getChildAt(1) as TextView).apply {
                     this.text = line.note
                     setTextColor(if (line.bad) look.danger else look.dim)
                     show(line.note.isNotEmpty())
                 }
-                it.contentDescription = "You: ${line.text}" + if (line.note.isEmpty()) "" else ". ${line.note}"
+                it.contentDescription = "You: " + listOf(line.text, line.note).filter { s -> s.isNotBlank() }.joinToString(". ")
             }
             is Line.Words -> (view as Rich).apply {
                 val head = line.block as? Block.Head

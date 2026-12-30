@@ -2,10 +2,10 @@ import type { ToolAsk } from "./api";
 import { askTitle, str } from "./askText";
 import { FOLDER_GONE, FOLDER_GONE_PHONE } from "./folderGone";
 import { cardOf, detailOf, MAX_DETAIL, plainText, spoken, stepWords, withoutNotes, type PanelCard } from "./panelChat";
-import type { Conversation, Message, Mode } from "./store";
+import type { Attachment, Conversation, Message, Mode } from "./store";
 
 export interface PhoneCard extends Omit<PanelCard, "always"> { note: string; raw: string }
-export interface PhoneMessage { i: number; role: "user" | "assistant"; text: string; at: number; req?: string }
+export interface PhoneMessage { i: number; role: "user" | "assistant"; text: string; at: number; req?: string; files?: string }
 
 const PAGE = 20;
 const OTHER_LETTERS = /[\p{Script=Cyrillic}\p{Script=Greek}\p{Script=Armenian}\p{Script=Cherokee}]/u;
@@ -32,12 +32,19 @@ export function phoneCardOf(ask: ToolAsk, id: string, folder?: string | null): P
   return { ...card, title: safe(askTitle(ask)).slice(0, 300), detail: here ? detail : "", note: here ? note : "", here, raw };
 }
 
+const some = (n: number, one: string, many: string) => n === 1 ? one : n ? `${n} ${many}` : "";
+const filesOf = (files: Attachment[] = [], pictures = 0) => {
+  const others = files.filter(f => f.kind !== "image");
+  return [some(files.length - others.length + pictures, "Picture", "pictures"), some(others.length, `${others[0]?.folder ? "Folder" : "File"}: ${others[0]?.name.slice(0, 60)}`, "files")].filter(Boolean).join(", ");
+};
+const filesIn = (m: Message) => filesOf(m.attachments, m.pictures?.length);
+
 const saidIn = (chat: Conversation, live?: string) => {
   const last = chat.messages.length - 1;
-  return chat.messages.map((m, at) => live !== undefined && at === last && m.role === "assistant" ? { ...m, content: live } : m).filter(spoken);
+  return chat.messages.map((m, at) => live !== undefined && at === last && m.role === "assistant" ? { ...m, content: live } : m).filter(m => spoken(m.content ? m : { ...m, content: filesIn(m) }));
 };
 const messageOf = (m: Message, i: number): PhoneMessage => ({
-  i, role: m.role as "user" | "assistant", text: m.role === "user" ? m.content : withoutNotes(m.content), at: m.createdAt ?? 0, ...(m.req && { req: m.req }),
+  i, role: m.role as "user" | "assistant", text: m.role === "user" ? m.content : withoutNotes(m.content), at: m.createdAt ?? 0, ...(m.req && { req: m.req }), ...(filesIn(m) && { files: filesIn(m) }),
 });
 const pageOf = (said: Message[], end: number) => said.slice(Math.max(0, end - PAGE), end).map((m, k) => messageOf(m, Math.max(0, end - PAGE) + k));
 
@@ -60,7 +67,7 @@ export function phoneViewOf({ chat, cards, running, step = "", error = "", notic
     blocked: connected ? "" : "The connection of this chat was removed. Open Alter on your Mac and choose another one.",
     queued: [
       ...(running ? chat.followUps ?? [] : []).map(f => ({ text: f.text, req: f.req ?? "" })),
-      ...(chat.queue ?? []).filter(q => !q.autoFixPr).map(q => ({ text: q.display ?? q.text, req: q.req ?? "" })),
+      ...(chat.queue ?? []).filter(q => !q.autoFixPr).map(q => ({ text: (q.display ?? q.text) || filesOf(q.attachments), req: q.req ?? "" })),
     ],
     count: said.length, messages: pageOf(said, said.length), asks: cards,
   };

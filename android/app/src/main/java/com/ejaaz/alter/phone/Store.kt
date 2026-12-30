@@ -39,13 +39,13 @@ data class ChatRow(val chat: String, val title: String, val at: Long, val state:
     }
 }
 
-class Msg(val i: Int, val mine: Boolean, val text: String, val at: Long, val req: String, val cut: Boolean) {
+class Msg(val i: Int, val mine: Boolean, val text: String, val at: Long, val req: String, val cut: Boolean, val files: String) {
     var blocks: List<Block>? = null
-    fun json(): JSONObject = JSONObject().put("i", i).put("role", if (mine) "user" else "assistant").put("text", text).put("at", at).put("req", req).put("cut", cut)
-    fun plus(more: String) = Msg(i, mine, text + more, at, req, cut)
+    fun json(): JSONObject = JSONObject().put("i", i).put("role", if (mine) "user" else "assistant").put("text", text).put("at", at).put("req", req).put("cut", cut).put("files", files)
+    fun plus(more: String) = Msg(i, mine, text + more, at, req, cut, files)
 
     companion object {
-        fun of(o: JSONObject) = Msg(o.getInt("i"), o.optString("role") == "user", o.optString("text"), o.optLong("at"), o.word("req"), o.optBoolean("cut"))
+        fun of(o: JSONObject) = Msg(o.getInt("i"), o.optString("role") == "user", o.optString("text"), o.optLong("at"), o.word("req"), o.optBoolean("cut"), o.word("files"))
     }
 }
 
@@ -139,7 +139,7 @@ class Talk(val chat: String) {
             last += m
         }
         val whole = last.isNotEmpty() || messages.isEmpty()
-        if (!whole) messages.lastEntry()!!.value.let { last += Msg(it.i, it.mine, it.text.take(KEPT_TEXT), it.at, it.req, true) }
+        if (!whole) messages.lastEntry()!!.value.let { last += Msg(it.i, it.mine, it.text.take(KEPT_TEXT), it.at, it.req, true, it.files) }
         return JSONObject().put("chat", chat).put("boot", if (whole) boot else "").put("rev", if (whole) rev else 0).put("title", title).put("mode", mode).put("notice", notice).put("error", error).put("blocked", blocked)
             .put("queued", JSONArray(queued.map { JSONObject().put("text", it.text).put("req", it.req) })).put("messages", JSONArray(last.reversed().map { it.json() }))
             .put("did", JSONArray(did.map { JSONObject().put("i", it.i).put("block", it.block).put("text", it.text) }))

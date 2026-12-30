@@ -468,7 +468,7 @@ impl Sent {
             let Some(i) = message["i"].as_u64() else { continue };
             let more = self.messages.get(&i).and_then(|old| {
                 let rest = message["text"].as_str()?.strip_prefix(old["text"].as_str()?)?;
-                let same = ["role", "at", "req", "cut"].iter().all(|name| old[*name] == message[*name]);
+                let same = ["role", "at", "req", "cut", "files"].iter().all(|name| old[*name] == message[*name]);
                 same.then(|| rest.to_string())
             });
             match more {

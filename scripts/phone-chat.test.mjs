@@ -150,6 +150,12 @@ test("the phone gets twenty messages with their places and ids", () => {
   assert.deepEqual(olderOf(chat({ messages }), 30).map(m => m.i)[0], 10);
 });
 
+test("a message with a picture or a file says so on the phone", () => {
+  const picture = { id: "a", kind: "image", name: "a.png" };
+  const messages = [{ role: "user", content: "", attachments: [picture] }, { role: "assistant", content: "ok", pictures: ["x", "y"] }, { role: "user", content: "read", attachments: [picture, { id: "b", kind: "file", name: "budget.xlsx" }] }, { role: "user", content: "" }];
+  assert.deepEqual(olderOf(chat({ messages }), 9).map(m => [m.i, m.text, m.files]), [[0, "", "Picture"], [1, "ok", "2 pictures"], [2, "read", "Picture, File: budget.xlsx"]]);
+});
+
 test("all chats and search give every chat of the phone once and no other", async () => {
   const hidden = { panel: true, side: true, archived: true, peer: "x", bridge: true };
   const mine = Array.from({ length: 130 }, (_, i) => chat({ id: `m${i}`, title: i % 2 ? `Trip ${i}` : `Report ${i}`, lastAt: Math.floor(i / 7) }));

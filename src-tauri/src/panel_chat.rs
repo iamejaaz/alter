@@ -300,6 +300,9 @@ fn message(raw: &Value) -> Option<(u64, Value)> {
     if raw["cut"] == true {
         out.insert("cut".into(), true.into());
     }
+    if let Some(files) = raw["files"].as_str() {
+        out.insert("files".into(), files.into());
+    }
     if raw["page"].is_object() {
         out.insert("page".into(), pick(&raw["page"], &["title", "site"], &["cut", "selection"]).into());
     }
