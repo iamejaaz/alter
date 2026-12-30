@@ -270,7 +270,7 @@ class Card(private val app: Main, private val chat: String, private val ask: Ask
             val reply = when {
                 question -> Link.signed(app, Touch(if (yes) "Send this answer?" else "Skip this question?", if (yes) shortened(ask.title).take(120) else "The AI then decides by itself"), id, "answer",
                     "chat" to chat, "ask" to ask.id, "allow" to yes, *(if (answers != null) arrayOf("answers" to answers) else emptyArray()))
-                yes -> Link.signed(app, Touch("Allow this step?", shortened(ask.title).take(120)), id, "answer", "chat" to chat, "ask" to ask.id, "allow" to true, "card" to ask.card, "shown" to shownHash(ask))
+                yes -> Link.signed(app, Touch("Allow this step?", ordered(shortened(ask.title).take(120))), id, "answer", "chat" to chat, "ask" to ask.id, "allow" to true, "card" to ask.card, "shown" to shownHash(ask))
                 else -> Link.ask("answer", "chat" to chat, "ask" to ask.id, "allow" to false)
             }
             if (reply.ok != null) {
@@ -279,7 +279,7 @@ class Card(private val app: Main, private val chat: String, private val ask: Ask
                 Store.did(chat, when {
                     question -> if (yes) "You answered: ${answers?.keys()?.asSequence()?.map { answers.optString(it) }?.filter { it.isNotEmpty() }?.joinToString(", ")}" else "You skipped the question"
                     !yes && ask.detail.isBlank() -> "You refused this step"
-                    else -> (if (yes) "You allowed: " else "You refused: ") + ask.detail.lineSequence().first { it.isNotBlank() }.trim()
+                    else -> (if (yes) "You allowed: " else "You refused: ") + ordered(ask.detail.lineSequence().first { it.isNotBlank() }.trim())
                 }.let { if (it.length > 200) it.take(200) + "…" else it })
                 postDelayed({ free() }, 4000)
                 return@launch
