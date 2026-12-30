@@ -465,14 +465,29 @@ function hideFrame() {
   return { was, seen: width * height > 100 };
 }
 
+async function moving(ctx, skip) {
+  const frames = await pageFrames(ctx);
+  let found = false;
+  for (const frame of frames.values()) {
+    if (await frameAllowed(ctx, frames, frame)) found = (await inPage(ctx, { frame }, (skip) => {
+      if (skip) document.activeViewTransition?.skipTransition();
+      return document.getAnimations().some((a) => a.effect?.pseudoElement?.startsWith("::view-transition")) || !!document.querySelector(":active-view-transition");
+    }, skip)) || found;
+  }
+  return found;
+}
+
 async function capture(ctx, params = {}) {
   await hideSign(ctx.tab);
   const closed = await closedFrames(ctx);
   const hidden = [];
   try {
     for (const { url, owner } of closed) hidden.push({ url, owner, ...(await inPage(ctx, owner, hideFrame)) });
+    if (hidden.length) await moving(ctx, true);
     if (hidden.length) await inPage(ctx, { frame: (await pageFrames(ctx)).main }, () => new Promise((done) => (requestAnimationFrame(() => requestAnimationFrame(done)), setTimeout(done, 100))));
+    const still = !hidden.length || !(await moving(ctx));
     const { data } = await cdp(ctx, "Page.captureScreenshot", { format: "png", ...params });
+    if (!still || (hidden.length && (await moving(ctx)))) throw new Error("The page is in the middle of an animation, so no picture was taken. Try again.");
     for (const { owner } of await closedFrames(ctx)) {
       if (!(await inPage(ctx, owner, function () { return getComputedStyle(this).visibility === "hidden"; }))) throw new Error("The page changed while Alter took the picture. Try again.");
     }
