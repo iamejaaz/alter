@@ -1163,7 +1163,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     const around = historyPageSize / 2;
     const end = at + around;
     if (end < renderItems.length) atBottomRef.current = false;
-    setHistoryPage({ chat: draftKey, start: Math.max(0, at - around), end: end < renderItems.length ? end : undefined });
+    flushSync(() => setHistoryPage({ chat: draftKey, start: Math.max(0, at - around), end: end < renderItems.length ? end : undefined }));
   };
   const nearby = (index?: string) => {
     const at = renderItems.findIndex(item => item.kind === "msg" && String(item.i) === index);

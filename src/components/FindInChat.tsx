@@ -153,6 +153,8 @@ export default function FindInChat({ container, items, last, base, start, end, o
   };
   const scan = async (settled: boolean) => {
     const mine = ++run.current;
+    await null;
+    if (mine !== run.current) return;
     const { rows, term, base } = latest.current;
     const list = counts.current;
     list.length = Math.min(list.length, rows.length);
