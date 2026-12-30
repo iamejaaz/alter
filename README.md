@@ -38,7 +38,7 @@ All changes are in [Releases](https://github.com/iamejaaz/alter/releases).
 - Search chats, their messages, projects, routines and actions with Cmd P or the search icon on the rail, find text in the open chat with Cmd F, and open commands with Cmd K. Use Ctrl on Windows and Linux. Alter keeps your reading position when you switch chats.
 
 **Models**
-- Any OpenAI-compatible endpoint. Presets for DeepSeek, Moonshot/Kimi, Gemini and OpenRouter are quick-fills, not an allowlist. Requests go through the Rust backend, so any host works.
+- Any OpenAI-compatible endpoint. DeepSeek, OpenAI, Gemini, OpenRouter, Ollama and LM Studio are quick-fills, not an allowlist. Requests go through the Rust backend, so any host works.
 - **Claude Code** as a backend: add one connection and use your `claude` subscription with no key. Each chat keeps a warm `claude` process, so follow-ups are instant and chats never interrupt each other. Pick Opus, Sonnet or Haiku and an effort level per chat.
 - Per-chat connection, model and effort. Retries stay on the selected connection. Change it from the model menu.
 - Context meter in the composer: how full the model's window is, beside the model name. The model menu adds the tokens and, for Claude Code, what the chat would cost at API prices.
@@ -52,7 +52,7 @@ All changes are in [Releases](https://github.com/iamejaaz/alter/releases).
 
 **Agent**
 - Type `/bridge <task>` to start paired Codex and Claude Code chats. Codex leads and Claude reviews through [Alter Bridge](https://github.com/iamejaaz/alter-bridge). The standalone connector works with Alter closed.
-- Modes: **Auto** (acts freely, writes confirm), **Accept edits** (edits in the chat folder run, commands ask), **Ask first**, **Plan** (reads, changes nothing) and **Chat only**.
+- Modes: **Auto** (acts freely), **Accept edits** (edits in the chat folder run, commands ask), **Ask first**, **Plan** (reads, changes nothing) and **Chat only**.
 - File tools on an attached folder: tree, grep, read, write. Web search and page reading. Every step shows in the conversation as it happens.
 - Tool outputs are carried into later turns, so "now use that to…" works on every provider.
 - **Skills**: save reusable instructions in the app, or use your Claude Code skills from `~/.claude/skills` and `~/.claude/commands`. Both appear in the slash menu, so `/fix-issue 123` works inside Alter.
@@ -115,7 +115,7 @@ If macOS says the app is **damaged**, stop. The original 0.2.50 Mac installers h
 
 **Linux.** Install the `.deb` with `sudo apt install ./Alter_*.deb`, or make the AppImage runnable with `chmod +x Alter_*.AppImage` and open it.
 
-**Updates.** Supported macOS, Windows and Linux AppImage builds verify signed updates from [GitHub Releases](https://github.com/iamejaaz/alter/releases/latest). Automatic updates are on by default. Go to **Settings → General** to turn off **Update automatically** or choose **Update** to install the latest version once work finishes. For older versions or other packages, use **Check for updates** or **View releases** to find the installer. See [updating Alter](docs/setup.md#updating).
+**Updates.** Supported macOS, Windows and Linux AppImage builds verify signed updates from [GitHub Releases](https://github.com/iamejaaz/alter/releases/latest). Automatic updates are on by default. Go to **Settings → General** to turn off **Update automatically** or choose **Update** to install the latest version once work finishes. For older versions or other packages, use **Check for updates**, then **Get installer** or **Download .deb**. See [updating Alter](docs/setup.md#updating).
 
 **Platform support.** Dictation uses macOS speech recognition or [local whisper.cpp on Windows and Linux](docs/setup.md#dictation). On Windows, use `@` for text messages to running Claude Code sessions that expose a local messaging pipe.
 
@@ -139,7 +139,7 @@ npm run dev
 
 Quit the installed Alter first. The dev build and the installed app share a port and a data folder. A change under `src` reloads at once. A change under `src-tauri/src` rebuilds Rust and restarts the app.
 
-On first launch open **Settings**, then add a **Claude Code** or **Codex** connection (needs the `claude` or `codex` CLI on your PATH, signed in), or pick a provider preset and paste a key. **Test connection** checks the endpoint and lists its models.
+On first launch open **Settings**, then add a **Claude Code** or **Codex** connection (needs the `claude` or `codex` CLI on your PATH, signed in), or choose **Custom API**, pick a provider and paste a key. **Find models** checks the address and lists its models.
 
 **Work on the UI without building the app**
 
@@ -213,8 +213,7 @@ Remove it with `./scripts/uninstall-service.sh`.
 
 ## Security notes
 
-- OpenAI-compatible connections get file tools only: read, search and write inside the attached folder, no shell.
-- Claude Code connections are full agentic sessions and **can run commands**. Auto mode runs them without prompts. Use Ask or Plan mode when you want to approve each step.
+- Every connection **can run commands**, also an OpenAI-compatible API or a local model. Auto mode runs them without prompts, apart from a few risky ones. [What each mode allows](docs/chat.md#modes). Use Ask or Plan mode when you want to approve each step.
 - Chats in the browser panel run in Ask first, in a folder of their own. They read only that folder and your skills, and every command and change shows a card. A command that you allow runs with your own rights. [What a panel chat may do](docs/bridge-and-extension.md#what-a-panel-chat-may-do).
 - Alter has no telemetry, analytics or crash reports. Alter contacts your model providers, GitHub, npm or Homebrew for agent updates, and the sites, tools and connectors that you or an agent use. Chats, memory, settings and attachments are stored on this device. [What Alter contacts, and when](docs/setup.md#privacy).
 

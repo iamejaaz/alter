@@ -95,7 +95,7 @@ A connection with base URL `codex://local`. Alter runs `codex app-server` over s
 
 **How Alter finds it:** the same PATH as above, then inside any app in `/Applications` or `~/Applications` whose name contains Codex or ChatGPT, looking for a file named exactly `codex` (the app's own `Codex` program is skipped).
 
-**Not found?** The card shows **Install**, which opens Terminal on `npm install -g @openai/codex` (or `brew install codex` without npm), and **Locate…**, which lets you pick the `codex` file or the app that contains it. Alter checks the pick answers `--version` and remembers it in `cli-paths.json` in the app data folder. Claude Code's card has the same two buttons. Install runs Anthropic's installer. The last line in Terminal says whether the install or update finished.
+**Not found?** The card shows **Install**, which opens Terminal on `npm install -g @openai/codex` (or `brew install codex` without npm). If the shared npm folder is locked, it installs into `~/.npm-global` instead, and **Locate…**, which lets you pick the `codex` file or the app that contains it. Alter checks the pick answers `--version` and remembers it in `cli-paths.json` in the app data folder. Claude Code's card has the same two buttons. Install runs Anthropic's installer. The last line in Terminal says whether the install or update finished.
 
 On Windows, **Install** and **Sign in from Terminal instead** open Windows PowerShell. Codex installation requires Node.js with npm. Follow the prompts. An install or update ends with a line that says whether it finished. Then press Enter to close the console. Alter checks the CLI again when you switch back.
 
@@ -121,7 +121,7 @@ Retries, summaries and suggested replies stay on the selected connection. Codex 
 
 ## Deleting a connection
 
-Settings, Connections, Delete connection. The question names the routines that will stop and, for the default connection, the one new chats will use. Chats that used it keep their history. Queued messages wait until you explicitly choose a replacement. The last connection cannot be deleted.
+Open the connection in Settings, Connections and choose **Delete**. For Claude Code and Codex the button is **Disconnect**. The question names the routines that will stop and, for the default connection, the one new chats will use. Chats that used it keep their history. Queued messages wait until you explicitly choose a replacement.
 
 ## Related
 
