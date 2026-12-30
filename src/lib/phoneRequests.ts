@@ -103,7 +103,7 @@ export function createPhone(now: () => PhoneApp) {
   };
   const noStart = () => {
     const connection = now().usual;
-    return connection ? notReady(now(), connection) : "Alter has no connection yet. Add one under Settings, Connections in Alter on your Mac.";
+    return connection ? notReady(now(), connection, "in Alter on your Mac") : "Alter has no connection yet. Add one under Settings, Connections in Alter on your Mac.";
   };
 
   const projects = () => ({ projects: now().projects.map(p => ({ id: p.id, name: cut(p.name, 200) })), blocked: noStart() });

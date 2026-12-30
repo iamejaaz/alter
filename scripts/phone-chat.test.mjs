@@ -108,7 +108,7 @@ test("a new chat from the phone asks first, works only in a known folder and sta
   assert.equal((await ask(start)).code, "folder_gone");
   gone.clear();
   state.signedOut = () => true;
-  assert.match((await ask(start)).error, /not signed in/);
+  assert.match((await ask(start)).error, /not signed in.*in Alter on your Mac\.$/);
   assert.match((await ask({ do: "projects" })).ok.blocked, /not signed in/);
   state.usual = undefined;
   assert.equal((await ask(start)).code, "no_connection");

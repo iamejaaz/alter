@@ -70,10 +70,10 @@ export const SKIPPED = "Skipped. Use your best judgment and say what you assumed
 export const cut = (text: string, size: number) => text.replace(/\s+/g, " ").trim().slice(0, size);
 const codexProblem = () => invoke<string>("panel_codex").then(text => text || "").catch(() => "This Codex cannot limit what a panel chat reads. Update Codex to use it here.");
 
-export const notReady = (app: StartApp, c: Connection) => {
-  if (app.signedOut(c)) return `${app.label(c)} is not signed in. Sign in under Settings, Connections in Alter.`;
+export const notReady = (app: StartApp, c: Connection, place = "in Alter") => {
+  if (app.signedOut(c)) return `${app.label(c)} is not signed in. Sign in under Settings, Connections ${place}.`;
   const ready = isLocalAgentUrl(c.baseUrl) || (c.model && c.baseUrl && (c.apiKey || isLoopbackEndpoint(c.baseUrl)));
-  return ready ? "" : "Complete this connection under Settings, Connections in Alter.";
+  return ready ? "" : `Complete this connection under Settings, Connections ${place}.`;
 };
 
 export function createDesk<App extends DeskApp>({ who, now, ours, view, seen, actions }: {
