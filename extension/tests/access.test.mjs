@@ -61,7 +61,7 @@ test("pages cannot reach the panel", () => {
   for (const file of files) assert.doesNotMatch(source(file), /runtime\.onMessage/, file);
   const manifest = JSON.parse(source("manifest.json"));
   assert.doesNotMatch(JSON.stringify(manifest.web_accessible_resources || []), /panel/);
-  assert.deepEqual(manifest.content_scripts.map((one) => one.js), [["acting.js"]]);
+  assert.equal(manifest.content_scripts, undefined);
   for (const file of ["acting.js", "base.js", "buttons.js"]) assert.doesNotMatch(source(file), /storage\./, file);
 });
 

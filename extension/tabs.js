@@ -165,7 +165,7 @@ async function askSite(ctx, origin) {
 
 async function requireSite(ctx, url, tabId = ctx.tab, title = "") {
   const origin = siteOf(url);
-  if (!origin) throw new Error(`Alter can only use http and https pages, not ${String(url).slice(0, 80)}. Give the full address, starting with https://`);
+  if (!origin) throw new Error(`Alter can only use http and https pages, not ${url ? String(url).slice(0, 80) : "the one in this tab"}. Give the full address, starting with https://`);
   if (await allowedFor(ctx, tabId, url)) return;
   const answer = ctx.panel ? await askInPanel(ctx, origin, tabId, title) : await askSite(ctx, origin);
   if (answer === "allow") return;
@@ -177,7 +177,7 @@ async function requireSite(ctx, url, tabId = ctx.tab, title = "") {
 async function movedAway(ctx) {
   const { url } = await chrome.tabs.get(ctx.tab);
   if (await allowedFor(ctx, ctx.tab, url)) return null;
-  return { text: `Tab ${ctx.tab} is now on ${siteOf(url) || String(url).slice(0, 80)}, which the user has not allowed Alter to use. The next command on this tab asks them.` };
+  return { text: `Tab ${ctx.tab} is now on ${siteOf(url) || "a page that is not a website"}, which the user has not allowed Alter to use. The next command on this tab asks them.` };
 }
 
 async function shareTab(tabId) {

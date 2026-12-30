@@ -10,7 +10,6 @@
     "contextMenus",
     "alarms",
     "debugger",
-    "tabs",
     "tabGroups",
     "sidePanel"
   ],
@@ -49,17 +48,5 @@
       "48": "icons/icon48.png",
       "128": "icons/icon128.png"
     }
-  },
-  "content_scripts": [
-    {
-      "matches": [
-        "http://*/*",
-        "https://*/*"
-      ],
-      "js": [
-        "acting.js"
-      ],
-      "run_at": "document_start"
-    }
-  ]
+  }
 }
