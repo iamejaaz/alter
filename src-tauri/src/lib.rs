@@ -3574,7 +3574,8 @@ impl ClaudeTurn {
                     return false;
                 }
                 self.result_seen = true;
-                return self.settled();
+                let more = !self.finished.is_empty() && v["num_turns"] == 0 && v["result"] == "";
+                return self.settled() && !more;
             }
             ("control_response", _) => {
                 let response = &v["response"];
@@ -4055,6 +4056,19 @@ mod local_turn_tests {
         assert!(!turn.settled());
         assert!(!turn.event(SECOND));
         assert!(turn.event(RESULT));
+    }
+
+    #[test]
+    fn claude_waits_for_the_answer_after_two_agents_end_together() {
+        const EMPTY: &str = r#"{"type":"result","subtype":"success","num_turns":0,"result":""}"#;
+        let mut turn = ClaudeTurn::default();
+        for line in [ACTIVE, RESULT, FIRST, SECOND, EMPTY] {
+            assert!(!turn.event(line));
+        }
+        assert!(turn.settled());
+        assert!(!turn.event(r#"{"type":"stream_event","event":{"type":"message_start"}}"#));
+        assert!(turn.event(RESULT));
+        assert!(ClaudeTurn::default().event(EMPTY));
     }
 
     #[test]

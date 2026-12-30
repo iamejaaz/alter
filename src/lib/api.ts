@@ -1706,6 +1706,7 @@ export async function claudeCodeChat(
   let goalOpen = "";
   let goalChecked = false;
   let sideDone = false;
+  let replied = false;
   const said = new Map<string, string>();
   const withdraw = (ids: unknown) => {
     if (!Array.isArray(ids)) return;
@@ -1728,6 +1729,7 @@ export async function claudeCodeChat(
         if (streamed) onDelta(streamed);
         smoother.reset();
         streamed = result = "";
+        replied = false;
         limitMessage = undefined;
         rejectedWindow = undefined;
         failure = "Claude Code stopped before finishing the turn.";
@@ -1897,6 +1899,7 @@ export async function claudeCodeChat(
         }
         answered = true;
         result = turnError = "";
+        replied = false;
         limitMessage = rejectedWindow = undefined;
         failure = "Claude Code stopped before finishing the turn.";
         return;
@@ -2071,6 +2074,7 @@ export async function claudeCodeChat(
         failure = "";
         answered = true;
         result = typeof ev.result === "string" ? ev.result : "";
+        replied ||= !!result.trim();
         if (typeof ev.total_cost_usd === "number") costUsd = ev.total_cost_usd;
         const u = ev.usage as { input_tokens?: number; output_tokens?: number } | undefined;
         if (usageModel) capacity = ev.modelUsage?.[usageModel]?.contextWindow;
@@ -2129,7 +2133,7 @@ export async function claudeCodeChat(
     }
   }
   if (failure && !signal.aborted && !interrupted) throw new Error(failure);
-  if (!wake && !goalOpen && prompt !== "/compact" && !interrupted && !signal.aborted && !streamed.trim() && !result.trim()) {
+  if (!wake && !goalOpen && prompt !== "/compact" && !interrupted && !signal.aborted && !streamed.trim() && !result.trim() && !replied) {
     throw new Error("Claude Code ended without an answer. Check the last steps before trying again.");
   }
   return { content: streamed.trim() ? streamed : result, sessionId: sid, costUsd, tokens, capacity, interrupted, limitMessage, at: interrupted || limitMessage ? undefined : at };
