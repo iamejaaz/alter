@@ -986,11 +986,13 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     setConversations(prev => prev.map(c => settled.has(c.id) ? { ...c, archived: true, unread: false, snoozedUntil: undefined }
       : woken(c) ? { ...c, archived: undefined } : c));
   }, [conversations, streamingIds, asks]);
-  const dragDepth = useRef(0);
   useEffect(() => {
     const guard = (e: DragEvent) => {
       if (!e.dataTransfer || !Array.from(e.dataTransfer.types).includes("Files")) return;
-      if (e.type === "dragover" && !e.defaultPrevented) e.dataTransfer.dropEffect = "none";
+      if (e.type === "dragover" && !e.defaultPrevented) {
+        e.dataTransfer.dropEffect = "none";
+        setDropping(false);
+      }
       e.preventDefault();
     };
     window.addEventListener("dragover", guard);
@@ -1000,6 +1002,12 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
       window.removeEventListener("drop", guard);
     };
   }, []);
+  useEffect(() => {
+    if (!dropping) return;
+    const over = () => setDropping(false);
+    window.addEventListener("pointermove", over);
+    return () => window.removeEventListener("pointermove", over);
+  }, [dropping]);
   const [preview, setPreview] = useState<string | null>(null);
   const [pickerDismissed, setPickerDismissed] = useState(false);
   const [slashIdx, setSlashIdx] = useState(0);
@@ -5723,23 +5731,21 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
         onDragEnter={(e) => {
           if (!Array.from(e.dataTransfer.types).includes("Files")) return;
           e.preventDefault();
-          dragDepth.current += 1;
           setDropping(true);
         }}
         onDragOver={(e) => {
           if (!Array.from(e.dataTransfer.types).includes("Files")) return;
           e.preventDefault();
           e.dataTransfer.dropEffect = "copy";
+          setDropping(true);
         }}
-        onDragLeave={() => {
-          dragDepth.current = Math.max(0, dragDepth.current - 1);
-          if (!dragDepth.current) setDropping(false);
+        onDragLeave={(e) => {
+          if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setDropping(false);
         }}
         onDrop={(e) => {
           const { files, folders } = splitFolders(e.dataTransfer.items);
           if (!files.length && !folders.length) return;
           e.preventDefault();
-          dragDepth.current = 0;
           setDropping(false);
           void onFiles(files, folders);
           composerRef.current?.focus();
