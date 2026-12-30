@@ -59,7 +59,7 @@ fn plain_files(root: &Path) -> Vec<String> {
     out
 }
 
-fn listing(root: &Path) -> Vec<String> {
+pub(super) fn listing(root: &Path) -> Vec<String> {
     let mut paths = git_files(root).unwrap_or_else(|| plain_files(root));
     let mut folders = HashSet::new();
     for path in &paths {

@@ -1,4 +1,3 @@
-use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
@@ -15,7 +14,7 @@ const EDITORS: [Editor; 3] = [
     Editor { id: "zed", name: "Zed", commands: &["zed", "zeditor"], app: "Zed.app/Contents/MacOS/cli" },
 ];
 
-const SAFE: [&str; 13] = ["png", "jpg", "jpeg", "gif", "webp", "pdf", "md", "txt", "csv", "log", "mp4", "mov", "webm"];
+const GONE: &str = "This file is no longer there.";
 
 fn program(editor: &Editor) -> Option<PathBuf> {
     if cfg!(target_os = "macos") {
@@ -28,16 +27,39 @@ fn program(editor: &Editor) -> Option<PathBuf> {
     editor.commands.iter().find_map(|name| crate::local_cli::find(name))
 }
 
+fn named(folder: &Path, file: &str) -> Result<PathBuf, String> {
+    let mut name = file;
+    while let Some(rest) = ["./", "a/", "b/", "/"].iter().find_map(|start| name.strip_prefix(start)) {
+        name = rest;
+    }
+    let found: Vec<String> = crate::mentions::listing(folder)
+        .into_iter()
+        .filter(|path| path.strip_suffix(name).is_some_and(|rest| rest.is_empty() || rest.ends_with('/')) && folder.join(path).is_file())
+        .collect();
+    match found.as_slice() {
+        [] => Err(GONE.into()),
+        [one] => Ok(folder.join(one)),
+        many => Err(format!("{} files have this name: {}{}", many.len(), many[..many.len().min(3)].join(", "), if many.len() > 3 { " and more." } else { "." })),
+    }
+}
+
 fn target(cwd: &str, file: Option<&str>) -> Result<(PathBuf, Option<PathBuf>), String> {
     let folder = Path::new(cwd);
     if !folder.is_absolute() || !folder.is_dir() {
         return Err("This folder is no longer there.".into());
     }
     let Some(file) = file else { return Ok((folder.into(), None)) };
-    let path: PathBuf = folder.join(file).components().collect();
-    let real = path.canonicalize().map_err(|_| "This file is no longer there.")?;
+    let wanted = match file.strip_prefix("~/") {
+        Some(rest) => PathBuf::from(std::env::var_os("HOME").unwrap_or_default()).join(rest),
+        None => folder.join(file),
+    };
+    let path: PathBuf = if wanted.exists() { wanted } else { named(folder, file)? }.components().collect();
+    let real = path.canonicalize().map_err(|_| GONE)?;
     if !real.starts_with(folder.canonicalize().map_err(|e| e.to_string())?) {
         return Err("This file is outside the project folder.".into());
+    }
+    if !real.is_file() {
+        return Err("This is not a file.".into());
     }
     Ok((folder.into(), Some(path)))
 }
@@ -51,28 +73,16 @@ fn arguments(editor: &str, folder: &Path, file: Option<&Path>, line: Option<u32>
     if editor == "zed" { vec![place] } else { vec![folder.into(), "--goto".into(), place] }
 }
 
-fn is_text(path: &Path) -> bool {
-    let mut bytes = Vec::new();
-    std::fs::File::open(path).is_ok_and(|f| f.take(8192).read_to_end(&mut bytes).is_ok()) && !bytes.contains(&0)
+fn plain_folder(path: &Path) -> bool {
+    let plain = |p: &Path| p.is_dir() && (p.extension().is_none() || !cfg!(target_os = "macos"));
+    plain(path) && path.canonicalize().is_ok_and(|real| plain(&real))
 }
 
-fn safe(path: &Path) -> bool {
-    let Ok(real) = path.canonicalize() else { return false };
-    let good = |p: &Path| {
-        let ext = p.extension().map(|e| e.to_string_lossy().to_lowercase()).unwrap_or_default();
-        SAFE.contains(&ext.as_str()) && p.is_file() || p.is_dir() && (ext.is_empty() || !cfg!(target_os = "macos"))
-    };
-    good(path) && good(&real)
-}
-
-fn system(path: &Path) -> Result<(), String> {
-    if safe(path) {
-        return crate::open_default(path.as_os_str());
+fn system(folder: &Path, file: Option<&Path>) -> Result<(), String> {
+    if file.is_none() && plain_folder(folder) {
+        return crate::open_default(folder.as_os_str());
     }
-    if cfg!(target_os = "macos") && path.is_file() && is_text(path) {
-        return Command::new("open").arg("-t").arg(path).spawn().map(crate::reap).map_err(|e| e.to_string());
-    }
-    crate::agent_browser::media_reveal(path.to_string_lossy().into_owned())
+    crate::agent_browser::media_reveal(file.unwrap_or(folder).to_string_lossy().into_owned())
 }
 
 fn launch(editor: &Editor, program: &Path, args: &[std::ffi::OsString]) -> Result<(), String> {
@@ -112,7 +122,7 @@ pub async fn installed_editors() -> Vec<Installed> {
 pub async fn open_in(cwd: String, file: Option<String>, line: Option<u32>, editor: Option<String>) -> Result<(), String> {
     tauri::async_runtime::spawn_blocking(move || {
         let (folder, file) = target(&cwd, file.as_deref())?;
-        let Some(id) = editor else { return system(file.as_deref().unwrap_or(&folder)) };
+        let Some(id) = editor else { return system(&folder, file.as_deref()) };
         let editor = EDITORS.iter().find(|e| e.id == id).ok_or("Alter does not know this editor.")?;
         let program = program(editor).ok_or(format!("{} is not installed.", editor.name))?;
         launch(editor, &program, &arguments(&id, &folder, file.as_deref(), line))
@@ -137,20 +147,37 @@ mod tests {
         assert!(target(cwd, Some("../secret")).is_err());
         assert!(target(cwd, Some(tmp.path().join("secret").to_str().unwrap())).is_err());
         assert!(target(cwd, Some("gone.ts")).is_err());
+        assert!(target(cwd, Some(".")).is_err());
+        for path in ["src/api/users.ts", "src/lib/api.ts", "docs/api.ts"] {
+            std::fs::create_dir_all(folder.join(path).parent().unwrap()).unwrap();
+            std::fs::write(folder.join(path), "x").unwrap();
+        }
+        for name in ["users.ts", "api/users.ts", "a/src/api/users.ts", "/src/api/users.ts"] {
+            assert_eq!(target(cwd, Some(name)).unwrap().1, Some(folder.join("src/api/users.ts")), "{name}");
+        }
+        assert!(target(cwd, Some("sers.ts")).is_err());
+        assert!(target(cwd, Some("api.ts")).unwrap_err().starts_with("2 files have this name: "));
         assert!(target("project", None).is_err());
     }
 
     #[test]
     #[cfg(unix)]
-    fn a_link_to_a_program_is_not_opened() {
+    fn a_link_out_of_the_folder_is_refused() {
+        let tmp = tempfile::tempdir().unwrap();
+        std::os::unix::fs::symlink("/etc/hosts", tmp.path().join("out.txt")).unwrap();
+        assert!(target(tmp.path().to_str().unwrap(), Some("out.txt")).is_err());
+    }
+
+    #[test]
+    #[cfg(target_os = "macos")]
+    fn an_app_is_not_opened_as_a_folder() {
         let tmp = tempfile::tempdir().unwrap();
         let at = |name: &str| tmp.path().join(name);
-        std::fs::write(at("run.command"), "x").unwrap();
-        std::fs::write(at("a.pdf"), "x").unwrap();
-        std::os::unix::fs::symlink("run.command", at("doc.pdf")).unwrap();
-        std::os::unix::fs::symlink("a.pdf", at("b.pdf")).unwrap();
-        assert!(safe(&at("a.pdf")) && safe(&at("b.pdf")));
-        assert!(!safe(&at("run.command")) && !safe(&at("doc.pdf")) && !safe(&at("gone.pdf")));
+        std::fs::create_dir(at("Tool.app")).unwrap();
+        std::fs::create_dir(at("project")).unwrap();
+        std::os::unix::fs::symlink("Tool.app", at("linked")).unwrap();
+        assert!(plain_folder(&at("project")));
+        assert!(!plain_folder(&at("Tool.app")) && !plain_folder(&at("linked")) && !plain_folder(&at("gone")));
     }
 
     #[test]
