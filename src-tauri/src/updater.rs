@@ -17,7 +17,7 @@ static CHECK: Mutex<()> = Mutex::new(());
 static SWAPPING: AtomicBool = AtomicBool::new(false);
 static WANTED: AtomicBool = AtomicBool::new(false);
 
-const WAITING: &str = "The new version is ready. Alter restarts into it as soon as no chat or terminal program is running.";
+const WAITING: &str = "The new version is ready. Alter restarts into it as soon as no chat or terminal program is running and no phone is connected.";
 const REPO: &str = "https://github.com/iamejaaz/alter.git";
 
 pub fn use_releases() -> bool {
@@ -84,7 +84,7 @@ pub fn busy(app: &AppHandle) -> bool {
 }
 
 fn restart_blocked(app: &AppHandle) -> bool {
-    busy(app) || crate::project_terminal::any_busy()
+    busy(app) || crate::project_terminal::any_busy() || crate::remote::linked()
 }
 
 fn stage_update(built: &std::path::Path) -> std::io::Result<PathBuf> {
@@ -252,7 +252,7 @@ pub fn start(app: AppHandle) {
         std::thread::sleep(Duration::from_secs(20));
         let ready = READY.lock().unwrap_or_else(|e| e.into_inner()).clone();
         if let Some((head, path)) = ready {
-            if !restart_blocked(&app) && !crate::remote::linked() && ((crate::window::closed() && !crate::remote::on()) || WANTED.load(Ordering::SeqCst)) {
+            if !restart_blocked(&app) && ((crate::window::closed() && !crate::remote::on()) || WANTED.load(Ordering::SeqCst)) {
                 swap(&app, &path, &head);
             }
         }
@@ -282,7 +282,7 @@ pub fn update_now(app: AppHandle) -> String {
         return "Restarting into the new version.".into();
     }
     if LAST.lock().unwrap_or_else(|e| e.into_inner()).0 == "building" {
-        status(&app, "building", "Building the new version of Alter. It installs when no chat or terminal program is running.");
+        status(&app, "building", "Building the new version of Alter. It installs when no chat or terminal program is running and no phone is connected.");
         return "Building the new version of Alter.".into();
     }
     status(&app, "checking", "Checking for a new version…");
