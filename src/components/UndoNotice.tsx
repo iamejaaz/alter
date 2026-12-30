@@ -59,7 +59,7 @@ export function useUndo() {
 export default function UndoNotice({ notice, onClose, floating, low }: { notice: Notice | null; onClose: () => void; floating?: boolean; low?: boolean }) {
   return (
     <div role="status" className={!notice ? "sr-only" : floating
-      ? `absolute left-1/2 ${low ? "top-[calc(var(--header-height)+3.5rem)]" : "top-[calc(var(--header-height)+0.5rem)]"} z-30 max-w-[calc(100%-2rem)] -translate-x-1/2 shadow-lg`
+      ? `absolute left-1/2 ${low ? "top-14" : "top-2"} z-30 max-w-[calc(100%-2rem)] -translate-x-1/2 shadow-lg`
       : "mb-2 ml-2 shrink-0"}>
       {notice && (
         <div className="flex min-h-9 items-center gap-1 rounded-lg border border-[var(--bd)] bg-[var(--modal)] py-1 pl-2.5 pr-1 text-[0.8125rem] text-[var(--txt)]">

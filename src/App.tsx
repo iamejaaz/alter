@@ -5754,7 +5754,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
 
         <p role="status" className="sr-only">{spoken}</p>
         <RemoteLine onOpen={() => openSettings("remote")} onError={setError} />
-        {hideSidebar && <UndoNotice floating low={finding && view === "chat"} notice={undo.notice} onClose={undo.clear} />}
+        {hideSidebar && <div className="relative"><UndoNotice floating low={finding && view === "chat"} notice={undo.notice} onClose={undo.clear} /></div>}
         {finding && active && view === "chat" && <FindInChat key={findSeed.current?.text ?? ""} initial={findSeed.current?.text} container={scrollRef}
           items={renderItems} last={activeStreaming ? active.messages.length - 1 : -1} base={active.folder} start={historyStart} end={historyEnd} onShow={showFound}
           onSearch={() => setHistoryPage(page => page ?? { chat: draftKey, start: historyStart, end: historyEnd })}
