@@ -316,7 +316,7 @@ function LocalAgentCard({
       {problem && (
         <p className="text-[0.8125rem] text-[var(--danger)]">
           {problem}{" "}
-          {status && !status.installed && kind === "codex" && <button onClick={() => void invoke("open_external", { url: "https://openai.com/codex" })} className="underline hover:opacity-80">
+          {IS_MAC && status && !status.installed && kind === "codex" && <button onClick={() => void invoke("open_external", { url: "https://openai.com/codex" })} className="underline hover:opacity-80">
             Get the Codex app
           </button>}
           {status?.installed && !alterProfile && !switchError && <button onClick={() => void cliLoginTerminal(kind).catch((e) => setProblem(e instanceof Error ? e.message : String(e)))} className="underline hover:opacity-80">

@@ -666,7 +666,8 @@ fn install_command(name: &str) -> Result<String, String> {
     if let Some(brew) = find("brew") {
         return Ok(format!("{} install codex", shell_path_arg(&brew)));
     }
-    Err("Installing the Codex CLI needs Node (npm) or Homebrew, and neither was found. Install Node from nodejs.org, or the Codex app from openai.com/codex, then come back.".into())
+    let app = if cfg!(target_os = "macos") { ", or the Codex app from openai.com/codex" } else { "" };
+    Err(format!("Installing the Codex CLI needs Node (npm) or Homebrew, and neither was found. Install Node from nodejs.org{app}, then come back."))
 }
 
 #[cfg(unix)]
