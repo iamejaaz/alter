@@ -5329,14 +5329,13 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
   const [, moveSpoken] = useReducer((n: number) => n + 1, 0);
   useLayoutEffect(() => {
     const field = composerRef.current;
-    if (field && field.value !== inputRef.current) {
-      if (editedField.current === field) {
-        refocusField.current = document.activeElement === field;
-        renewField();
-      } else field.value = inputRef.current;
+    if (field && editedField.current !== field) field.value = inputRef.current;
+    else if (field && field.value !== inputRef.current) {
+      refocusField.current = document.activeElement === field;
+      renewField();
     }
     resizeComposer();
-  }, [resizeComposer, inputRevision, dictating, nextHint, view]);
+  }, [resizeComposer, inputRevision, fieldKey, dictating, nextHint, view]);
   useLayoutEffect(() => {
     if (!refocusField.current) return;
     refocusField.current = false;
