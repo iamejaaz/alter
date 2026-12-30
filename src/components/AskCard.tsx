@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { composing } from "../lib/escape";
 import { isShortcut, shortcutHint } from "../lib/shortcuts";
 import { ToolAsk } from "../lib/api";
-import { askTitle, describe, fileChanges, placeNote, str } from "../lib/askText";
+import { alsoTrue, askTitle, describe, fileChanges, placeNote, str } from "../lib/askText";
 import { deletesFiles, forcePushes } from "../lib/tools";
 import { IconClose } from "./Icons";
 import Markdown from "./Markdown";
@@ -111,6 +111,7 @@ function editDiff(ask: ToolAsk): Line[] | null {
       ...(k ? [{ sign: " " as const, text: "⋯" }] : []),
       ...diffLines(str(e.old_string), str(e.new_string)),
     ]);
+  if (ask.tool === "NotebookEdit" && str(i.new_source)) return str(i.new_source).split("\n").map((text) => ({ sign: "+" as const, text }));
   if (ask.tool === "Write" && str(i.content)) return str(i.content).split("\n").map((text) => ({ sign: "+" as const, text }));
   return null;
 }
@@ -119,8 +120,12 @@ const TURNS = /[\u061C\u200E\u200F\u202A-\u202E\u2066-\u2069]/g;
 const mark = (c: string) => plainText(c);
 
 export function Diff({ lines }: { lines: Line[] }) {
+  const box = useRef<HTMLPreElement>(null);
+  const [more, setMore] = useState(false);
+  useLayoutEffect(() => setMore(!!box.current && box.current.scrollHeight > box.current.clientHeight + 1), [lines]);
   return (
-    <pre className="mt-1.5 max-h-72 overflow-auto rounded-md bg-[var(--bg)] py-1.5 font-mono text-[0.8125rem] leading-[1.45]">
+    <>
+    <pre ref={box} className="mt-1.5 max-h-72 overflow-auto rounded-md bg-[var(--bg)] py-1.5 font-mono text-[0.8125rem] leading-[1.45]">
       {lines.map((l, k) => (
         <div
           key={k}
@@ -133,6 +138,8 @@ export function Diff({ lines }: { lines: Line[] }) {
         </div>
       ))}
     </pre>
+    {more && <p className="mt-1 text-xs text-[var(--txt-dim)]">There is more below. Scroll to see it.</p>}
+    </>
   );
 }
 
@@ -228,7 +235,7 @@ function Permission({ ask, first, onAnswer }: { ask: ToolAsk; first: boolean; on
     observer.observe(el);
     return () => observer.disconnect();
   }, [d.detail]);
-  const rules = forced ? [] : ask.suggestions.filter((s) => RULE_LABEL[str(s.type)] && (edits || s.type !== "setMode")).slice(0, 2);
+  const rules = forced || ask.moreRights ? [] : ask.suggestions.filter((s) => RULE_LABEL[str(s.type)] && (edits || s.type !== "setMode")).slice(0, 2);
   return (
     <>
       <p className="text-sm text-[var(--txt)]">{plainText(askTitle(ask))}</p>
@@ -260,6 +267,7 @@ function Permission({ ask, first, onAnswer }: { ask: ToolAsk; first: boolean; on
           <button className="underline hover:text-[var(--txt)]" onClick={() => setAllDetail(true)}>Show all</button>
         </p>
       )}
+      {alsoTrue(ask).map((line) => <p key={line} className="mt-1 shrink-0 break-words text-sm text-[var(--txt)]">{plainText(line)}.</p>)}
       {linked && <p className="mt-1 shrink-0 break-words text-sm text-[var(--txt)]">{plainText(linked)}</p>}
       {diff && diff.length > 0 && <Diff lines={long && !allLines ? diff.slice(0, 400) : diff} />}
       {long && !allLines && (
@@ -276,7 +284,7 @@ function Permission({ ask, first, onAnswer }: { ask: ToolAsk; first: boolean; on
       )}
       {changes === undefined && rules.map((s, k) => {
         const scope = ruleScope(ask, s);
-        return scope && <p key={k} title={scope} className="mt-1.5 line-clamp-2 shrink-0 break-words text-xs text-[var(--txt-dim)]">{s.type === "addDirectories" ? "Allow this folder" : "Always allow"} covers {plainText(scope)}.</p>;
+        return scope && <p key={k} title={scope} className="mt-1.5 shrink-0 break-words text-xs text-[var(--txt-dim)]">{s.type === "addDirectories" ? "Allow this folder" : "Always allow"} covers {plainText(scope)}.</p>;
       })}
       <div className="sticky -bottom-2.5 -mb-2.5 flex flex-wrap items-center gap-1.5 bg-[var(--bg)] bg-[linear-gradient(var(--panel),var(--panel))] pb-2.5 pt-2">
         {changes !== undefined ? (

@@ -42,6 +42,21 @@ export function stepTitle(ask: ToolAsk): string {
 export const placeNote = ({ places }: ToolAsk, path: string, shown: string) =>
   places?.[path] && `${path === shown ? "This path" : path} is a link. The change goes to ${places[path]}`;
 
+export function alsoTrue(ask: ToolAsk): string[] {
+  const i = ask.input;
+  const where = ask.folder || str(i.cwd);
+  const moved = fileChanges(ask).filter((c) => c.to && c.to !== c.path);
+  return [
+    ask.tool === "Bash" && where && `Runs in ${where}`,
+    i.dangerouslyDisableSandbox === true && "Runs outside the sandbox",
+    ask.moreRights && `Asks for more rights than usual${ask.rights ? `: ${ask.rights}` : ""}`,
+    ...moved.map((c) => `${c.path} moves to ${c.to}`),
+    ask.tool === "Edit" && i.replace_all === true && "Changes every place with this text",
+    ask.tool === "Write" && i.content === "" && "The file will be empty",
+    ask.tool === "NotebookEdit" && i.edit_mode === "delete" && "Deletes the cell",
+  ].filter((line): line is string => !!line);
+}
+
 export function describe(ask: ToolAsk): { title: string; detail: string; mono: boolean; caption?: string } {
   const i = ask.input;
   switch (ask.tool) {

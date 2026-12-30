@@ -1193,6 +1193,7 @@ export async function codexChat(
         input: { command: codexFullCommand({ ...item, ...p }) },
         folder: typeof (p.cwd ?? item.cwd) === "string" ? String(p.cwd ?? item.cwd) : undefined,
         moreRights: (typeof p.kind === "string" && p.kind !== "command") || !!p.networkApprovalContext || !!p.additionalPermissions,
+        rights: p.networkApprovalContext || p.additionalPermissions ? JSON.stringify({ network: p.networkApprovalContext ?? undefined, more: p.additionalPermissions ?? undefined }) : undefined,
         suggestions: [{ type: "addRules", decision: "acceptForSession" }],
       });
     }
@@ -1520,6 +1521,7 @@ export interface ToolAsk {
   incomplete?: boolean;
   grantRoot?: boolean;
   moreRights?: boolean;
+  rights?: string;
   folder?: string;
   site?: string | null;
   target?: string | null;
