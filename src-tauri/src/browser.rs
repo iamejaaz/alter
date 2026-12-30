@@ -1,5 +1,6 @@
 use headless_chrome::protocol::cdp::types::Event;
 use headless_chrome::{Browser, Element, Tab};
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use crate::browser_pane::{blocking, HeldTab};
 
@@ -97,9 +98,9 @@ fn page_text(tab: &Tab) -> Result<String, String> {
 
 struct Driven {
     target: String,
-    busy: bool,
+    steps: Vec<(usize, Vec<String>)>,
     acted: bool,
-    notes: Vec<String>,
+    late: Vec<String>,
 }
 
 static DRIVEN: Mutex<Option<Driven>> = Mutex::new(None);
@@ -115,7 +116,7 @@ pub(crate) fn driven(target: &str) -> bool {
 pub(crate) fn user_acts(target: &str) {
     DRIVEN.lock().unwrap_or_else(|e| e.into_inner()).take_if(|driven| {
         driven.acted |= driven.target == target;
-        driven.acted && !driven.busy
+        driven.acted && driven.steps.is_empty()
     });
 }
 
@@ -127,8 +128,11 @@ fn cancel_questions(tab: &Arc<Tab>) -> Result<(), String> {
         let message: String = event.params.message.chars().take(300).collect();
         let note = format!("The page showed a dialog ({kind}), which was {}: {message}", if kind == "alert" { "closed" } else { "cancelled" });
         let ours = drive(page.get_target_id(), |driven| {
-            if driven.notes.last() != Some(&note) && driven.notes.len() < 20 {
-                driven.notes.push(note);
+            let late = driven.steps.is_empty().then_some(&mut driven.late);
+            for notes in driven.steps.iter_mut().map(|(_, notes)| notes).chain(late) {
+                if notes.last() != Some(&note) && notes.len() < 20 {
+                    notes.push(note.clone());
+                }
             }
         });
         if ours.is_some() {
@@ -139,18 +143,26 @@ fn cancel_questions(tab: &Arc<Tab>) -> Result<(), String> {
 
 fn cancelling(tab: &Arc<Tab>, act: impl FnOnce() -> Result<String, String>) -> Result<String, String> {
     let target = tab.get_target_id();
-    let mut notes = drive(target, |driven| std::mem::take(&mut driven.notes)).unwrap_or_default();
+    let mut notes = drive(target, |driven| std::mem::take(&mut driven.late)).unwrap_or_default();
     if tab.get_dialog().dismiss().is_ok() {
         notes.push("The page had a question open, which was cancelled.".to_owned());
     }
-    *DRIVEN.lock().unwrap_or_else(|e| e.into_inner()) = Some(Driven { target: target.clone(), busy: true, acted: false, notes });
-    let result = act();
+    static STEPS: AtomicUsize = AtomicUsize::new(0);
+    let step = STEPS.fetch_add(1, Ordering::Relaxed);
+    {
+        let mut held = DRIVEN.lock().unwrap_or_else(|e| e.into_inner());
+        held.take_if(|driven| driven.target != *target);
+        let driven = held.get_or_insert_with(|| Driven { target: target.clone(), steps: vec![], acted: false, late: vec![] });
+        driven.steps.push((step, notes));
+        driven.acted = false;
+    }
+    let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(act)).unwrap_or_else(|_| Err("The browser step stopped. Try it again.".into()));
     let visible = crate::agent_browser::visible();
     let notes = drive(target, |driven| {
-        driven.busy = false;
-        std::mem::take(&mut driven.notes)
-    }).unwrap_or_default().join("\n");
-    DRIVEN.lock().unwrap_or_else(|e| e.into_inner()).take_if(|driven| driven.target == *target && (driven.acted || visible));
+        let at = driven.steps.iter().position(|(id, _)| *id == step)?;
+        Some(driven.steps.remove(at).1)
+    }).flatten().unwrap_or_default().join("\n");
+    DRIVEN.lock().unwrap_or_else(|e| e.into_inner()).take_if(|driven| driven.target == *target && driven.steps.is_empty() && (driven.acted || visible));
     if notes.is_empty() {
         return result;
     }
