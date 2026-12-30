@@ -79,12 +79,17 @@ class ScanScreen(app: Main, private val found: (String) -> Unit) : Screen(app), 
     private var reader: ImageReader? = null
     private var thread: HandlerThread? = null
     private var done = false
+    private var wide = false
 
     override fun build(): View {
+        val m = app.resources.displayMetrics
+        wide = m.widthPixels > m.heightPixels
         preview = TextureView(app).apply { surfaceTextureListener = this@ScanScreen }
         hint = app.label(look, 16f, Color.WHITE, content = POINT).apply { gravity = Gravity.CENTER; accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE }
         val close = app.iconButton(look, R.drawable.ic_close, "Close", Color.WHITE) { app.pop() }
         bar = app.column(app.row(close.at(48, 48)), hint.at(l = 24, r = 24, t = 8))
+        app.darkBars(true)
+        hint.postDelayed({ if (hint.isAttachedToWindow && hint.text == POINT) hint.text = "Hold the phone a little further away, so the whole code is in the frame. The code is in Alter on your Mac: Settings, Remote control." }, 10_000)
         return FrameLayout(app).apply {
             setBackgroundColor(Color.BLACK)
             isClickable = true
@@ -95,11 +100,10 @@ class ScanScreen(app: Main, private val found: (String) -> Unit) : Screen(app), 
         }
     }
 
-    override fun edge(e: Edge) = bar.setPadding(e.left + app.dp(8), e.top + app.dp(8), e.right + app.dp(8), 0)
-
-    override fun shown() {
-        app.darkBars(true)
-        hint.postDelayed({ if (hint.isAttachedToWindow && hint.text == POINT) hint.text = "Hold the phone a little further away, so the whole code is in the frame. The code is in Alter on your Mac: Settings, Remote control." }, 10_000)
+    override fun edge(e: Edge) {
+        val m = app.resources.displayMetrics
+        val free = if (wide) (m.widthPixels + minOf(m.widthPixels, m.heightPixels) * .66f).toInt() / 2 else app.dp(8)
+        bar.setPadding(e.left + app.dp(8), e.top + app.dp(8), maxOf(free, e.right + app.dp(8)), 0)
     }
 
     override fun hidden() {
