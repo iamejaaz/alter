@@ -680,8 +680,12 @@ fn parts(points: &[Point], others: &[Point]) -> Vec<Part> {
 }
 
 fn elsewhere(points: &[Point]) -> Vec<String> {
-    let there = points.iter().filter(|p| p.root != points[0].root);
-    there.flat_map(|p| p.files.iter().map(|f| joined(&p.root.file_name().unwrap_or_default().to_string_lossy(), &p.shown(&f.path)))).collect::<BTreeSet<_>>().into_iter().collect()
+    let there = points.iter().filter(|p| !points.iter().any(|q| q.root == points[0].root && q.folder == p.folder));
+    there.flat_map(|p| {
+        let (wanted, left) = plan(points, &[], &p.folder);
+        let root = p.root.file_name().unwrap_or_default().to_string_lossy();
+        wanted.into_iter().map(|c| c.path).chain(left.into_iter().map(|l| l.0)).map(|path| joined(&root, &p.shown(&path))).collect::<Vec<_>>()
+    }).collect::<BTreeSet<_>>().into_iter().collect()
 }
 
 fn since(points: Vec<Point>, from: &[String]) -> Result<Vec<Point>, String> {
