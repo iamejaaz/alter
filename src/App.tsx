@@ -5150,7 +5150,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     { cmd: "/new", desc: "Start a new chat", run: startChat },
     {
       cmd: "/clear",
-      desc: "Start a new chat and keep this one",
+      desc: "Same as /new",
       run: startChat,
     },
     {
