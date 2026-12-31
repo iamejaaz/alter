@@ -343,7 +343,7 @@ const assert = require("node:assert/strict");
     await page.keyboard.press("Escape");
     await listbox.waitFor({ state: "hidden" });
     await runOn.waitFor();
-    await button("Every").click();
+    await button("Interval").click();
     const interval = page.getByLabel("Interval in minutes");
     const minutes = await interval.boundingBox();
     const unit = await page.getByText("minutes", { exact: true }).boundingBox();

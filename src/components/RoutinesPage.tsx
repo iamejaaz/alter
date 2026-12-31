@@ -310,7 +310,7 @@ export default function RoutinesPage({
           <div className="grid grid-cols-3 gap-0.5 rounded-lg border border-[var(--bd)] p-0.5">
             {(
               [
-                ["interval", "Every"],
+                ["interval", "Interval"],
                 ["daily", "Daily"],
                 ["weekly", "Weekly"],
               ] as const
