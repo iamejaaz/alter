@@ -1,3 +1,4 @@
+import { resumeLabel } from "./limitResume";
 import type { Conversation } from "./store";
 
 type Msg = Conversation["messages"][number];
@@ -39,7 +40,7 @@ export function mayShow(m: Msg, term: string): boolean {
   const { peer, sentTo } = m;
   const around = [
     ...(m.attachments ?? []).flatMap(a => [a.name, a.comment, a.excerpt, peer && a.text, a.kind === "image" && "Image unavailable"]),
-    m.resume && (m.resume.source === "automatic" ? "Automatic retry after usage reset" : "Manual retry"),
+    m.resume && resumeLabel(m.resume),
     m.quote, text, peer && `From ${peer.name} ${peer.name} ${peer.status}`, sentTo && `${sentTo.name} ${sentTo.status}`,
     m.failed && `Failed ${m.failed}`, ...(m.pictures ?? []),
   ].filter(Boolean).join(" ");

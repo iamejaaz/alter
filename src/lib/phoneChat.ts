@@ -84,7 +84,8 @@ export function phoneViewOf({ chat, cards, running, step = "", error = "", notic
   const problem = error || failed;
   const queued = (chat.queue ?? []).filter(q => !q.autoFixPr);
   const sendMore = chat.queueHeld === "stopped" && chat.queue?.every(q => q.from === "phone");
-  const held = !running && chat.queueHeld && queued.length
+  const held = !running && chat.queueHeld === "lost" && queued.length ? "Waiting messages are sent after the task continues."
+    : !running && chat.queueHeld && queued.length
     ? `Waiting messages are paused. To go on, ${sendMore ? "send another message or " : ""}click Resume queue in Alter on your Mac.` : "";
   return {
     chat: chat.id, title: chat.title, mode, forced, running, run: running ? chat.activeRun?.id ?? "" : "", step: running ? stepWords(step).slice(0, 200) : "",

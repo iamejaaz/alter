@@ -31,7 +31,7 @@ export interface SentPage {
 type LocalAgent = "codex" | "claude";
 
 export interface Message {
-  resume?: { goal?: boolean; corrected?: boolean; source: "automatic" | "manual"; userAt: number; scheduledAt: number };
+  resume?: { goal?: boolean; corrected?: boolean; lost?: number; source: "automatic" | "manual"; userAt: number; scheduledAt: number };
   limitMessage?: string;
   followUpId?: string;
   localStepId?: string;
@@ -90,7 +90,7 @@ export interface Conversation {
   taskSnapshot?: { runId: string; tasks: import("./api").AgentRun[]; cleared?: [string, string][] };
   bridge?: { room: string; other: string };
   followUps?: { id: string; runId: string; text: string; quote?: string; createdAt: number; uncertain?: boolean; from?: "panel" | "phone"; req?: string; page?: SentPage }[];
-  queueHeld?: "limit" | "stopped";
+  queueHeld?: "limit" | "lost" | "stopped";
   limitEnds?: number;
   queue?: { autoFixPr?: string; goal?: boolean; after?: boolean; at?: number; text: string; quote?: string; expand?: boolean; display?: string; attachments?: Attachment[]; mode?: "ask"; from?: "panel" | "phone"; req?: string; page?: SentPage }[];
   panel?: true;
@@ -144,7 +144,7 @@ export interface Conversation {
 export interface Scheduled {
   editDraft?: string;
   createdChat?: boolean;
-  resume?: { goal?: boolean; weekly?: boolean; pendingIds?: string[]; corrected?: boolean; provider?: "claude" | "codex"; alterProfile?: Profile; folder?: string; projectId?: string | null; connection: string; model: string; userAt: number; mode: Settings["mode"] };
+  resume?: { goal?: boolean; weekly?: boolean; lost?: number; pendingIds?: string[]; corrected?: boolean; provider?: "claude" | "codex"; alterProfile?: Profile; folder?: string; projectId?: string | null; connection: string; model: string; userAt: number; mode: Settings["mode"] };
   id: string;
   convId: string;
   text: string;

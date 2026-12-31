@@ -6415,6 +6415,7 @@ pub fn run() {
             attached_files::save_attached_file,
             list_claude_skills,
             agent_env::set_agent_env,
+            agent_env::claude_reachable,
             usage_history::usage_history,
             usage_history::usage_history_stop,
             skills_off::set_skills_off,

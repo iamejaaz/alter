@@ -4,6 +4,9 @@ export function serverOrigin(value: string) {
   try { return new URL(value).origin; } catch { return ""; }
 }
 
+export const claudeLost = (raw: string) =>
+  /^API Error: .*(?:\((?:ECONNREFUSED|ConnectionRefused|ENOTFOUND|EAI_AGAIN|FailedToOpenSocket|ENETUNREACH|ENETDOWN|EHOSTUNREACH|EHOSTDOWN)\)|Check your internet connection)/.test(raw);
+
 export const isUnreachable = (raw: string) => /error sending request/i.test(raw);
 
 export function unreachable(baseUrl: string, check = "your internet connection") {

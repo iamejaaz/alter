@@ -7,7 +7,7 @@ import { lostResult, stepsOf, withOutput, withThought, type Step } from "./lib/s
 import ToolSteps from "./components/ToolSteps";
 import { bridgeChats, bridgePair, bridgeFollowUp, startBridgeRound, type BridgeRound } from "./lib/agentBridge";
 import { askSmallCodex } from "./lib/codexOnce";
-import { mayResume, offeredReset, recoveryTime } from "./lib/limitResume";
+import { LOST_WAITS, mayResume, offeredReset, recoveryTime, resumeLabel } from "./lib/limitResume";
 import { FOLDER_GONE, FOLDER_LOCKED, isFolderGone, useFolderGone } from "./lib/folderGone";
 import { codexMode, editsInside, tighterMode } from "./lib/acceptEdits";
 import SpeedField, { codexTiers, readClaudeModels, type CodexModel } from "./components/SpeedField";
@@ -405,7 +405,7 @@ const topUpUrl = (baseUrl: string) =>
             : "";
 
 import { askTitle } from "./lib/askText";
-import { isUnreachable, providerSentence, unreachable } from "./lib/unreachable";
+import { claudeLost, isUnreachable, providerSentence, unreachable } from "./lib/unreachable";
 import { fenced } from "./lib/fenced";
 import type { Reach } from "./lib/panelChat";
 import type { Panel, PanelApp, PanelInbox } from "./lib/panelRequests";
@@ -1491,7 +1491,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
         const stuck = answered.length >= 3 && answered.slice(-3).every(m => m.role === "user" && m.content === RESUME_TEXT);
         const uncertain = !saved ? run?.status === "running" : !stopped && (!compatible || (http ? c.replaced : run?.status !== "interrupted") ||
           saved.waiting || stuck || original?.hidden || original?.peerPrompt || c.bridge || c.routineId || c.followUps?.length);
-        const limited = scheduled.some(item => item.convId === id && item.resume);
+        const limited = scheduled.find(item => item.convId === id && item.resume)?.resume;
         const unverified = !saved && !run;
         if (c.replaced && !newReply(c.messages.slice(c.replaced.start + 1)) && (unverified || (uncertain && !limited)))
           setConvInfo(id, "The retry did not finish, so your earlier answer is back.");
@@ -1510,7 +1510,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
           if (saved && !resume && !limited && kept.messages === chat.messages && left.length - 1 > saved.start && plainReply(end) && (http || run?.status === "interrupted"))
             left[left.length - 1] = { ...end, stopped: true, cutOff: true };
           return { ...kept, activeRun: undefined, checkpoint: undefined, messages: left,
-            queueHeld: chat.queue?.length ? (limited ? "limit" : "stopped") : undefined,
+            queueHeld: limited?.lost && chat.queueHeld !== "stopped" ? "lost" : chat.queue?.length ? (limited ? "limit" : "stopped") : undefined,
             queue: resume ? [{ text: RESUME_TEXT, goal: (saved?.goal && parseGoal(request.content)?.action !== "clear") || undefined, attachments: request.attachments?.filter(a => a.kind === "image"), mode: http && (saved?.mode === "ask" || (saved?.mode === "edits" && mode === "auto")) ? "ask" : undefined }] : chat.queue };
         });
       }
@@ -2165,7 +2165,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     const others = available.length > 1;
     const usual = connections.find(c => c.id === settings.activeConnectionId)?.model;
     if (limitNotice.test(raw.trim())) return raw.trim();
-    if (/^API Error: .*(?:\((?:ECONNREFUSED|ConnectionRefused|ENOTFOUND|EAI_AGAIN|FailedToOpenSocket|ENETUNREACH|ENETDOWN|EHOSTUNREACH|EHOSTDOWN)\)|Check your internet connection)/.test(raw))
+    if (claudeLost(raw))
       return "Alter couldn't reach Claude. Check your internet connection, VPN or proxy, then try again.";
     if (/issue with the selected model/i.test(raw))
       return "Claude Code cannot use this model. It may be retired or not in your plan. Choose another one in the model menu.";
@@ -2785,7 +2785,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
         retry: !!opts?.resumed || opts?.text === RESUME_TEXT, connection: settings.activeConnectionId, model: settings.model, effort: settings.effort, speed, folder: context.folder, goal: !!goalAsk || undefined,
         routine: byRoutine || undefined,
       },
-      queueHeld: c.queueHeld === "limit" && !c.queue?.length ? undefined : c.queueHeld,
+      queueHeld: (c.queueHeld === "limit" || c.queueHeld === "lost") && !c.queue?.length ? undefined : c.queueHeld,
       taskSnapshot: restore ? c.taskSnapshot : open.length ? { runId, tasks: open } : undefined,
       plan: opts?.hidden ? c.plan : undefined,
       httpUsage: cut !== null || opts?.historyOverride ? undefined : c.httpUsage,
@@ -2870,6 +2870,8 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
       }
       lastProgress.current.delete(convId!);
       if (controller.signal.aborted || interruptsRef.current[convId!]) outcome = "stopped";
+      if (outcome === "stopped" && resumeSet) setScheduled(prev => prev.filter(x => !x.resume || x.convId !== convId));
+      const waits = resumeSet && outcome === "failed";
       if (room && (controller.signal.aborted || interruptsRef.current[convId!])) bridgeRounds.current.delete(room);
       updateConversation(convId!, undoRetry);
       setJobs((j) => {
@@ -2880,7 +2882,9 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
       updateConversation(convId!, c => {
         if ((c.queue?.length || watchedRef.current.has(c.id)) && outcome === "limited") c = { ...c, queueHeld: "limit",
           limitEnds: limitEnds ?? (c.limitEnds && c.limitEnds > Date.now() ? c.limitEnds : Date.now() + 5 * 3600000) };
-        if (c.queue?.length && !c.queue[0].autoFixPr && outcome === "failed") c = { ...c, queueHeld: "stopped" };
+        if (waits) c = (c.queue?.length || watchedRef.current.has(c.id)) && c.queueHeld !== "stopped" ? { ...c, queueHeld: "lost" } : c;
+        else if (c.queue?.length && !c.queue[0].autoFixPr && outcome === "failed") c = { ...c, queueHeld: "stopped" };
+        if (outcome === "finished" && userMsg.resume?.lost && c.queueHeld === "lost") c = { ...c, queueHeld: undefined };
         if (outcome === "finished" && (c.queueHeld === "limit" || c.limitEnds)) c = { ...c, queueHeld: c.queueHeld === "limit" ? undefined : c.queueHeld, limitEnds: undefined };
         const snapshot = c.taskSnapshot;
         const ended = (t: AgentRun) => t.status === "running" && !(t.backgroundTask && (outcome === "finished" || !isLocalAgentUrl(settings.baseUrl)));
@@ -2900,7 +2904,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
       });
       if (isLocalAgentUrl(settings.baseUrl)) receipts.current.set(convId!, runId);
       updateConversation(convId!, c => ({ ...c, activeRun: undefined, checkpoint: undefined }));
-      finishedTurn(convId!, Date.now() - startedAt, outcome, byRoutine, !!opts?.due || !!userMsg.woke || gaveUp || (!!autoFixPr && outcome === "limited" && !(lastAsk?.autoFixPr && destination?.limitEnds)));
+      finishedTurn(convId!, Date.now() - startedAt, outcome, byRoutine, !!opts?.due || !!userMsg.woke || gaveUp || (!!autoFixPr && outcome === "limited" && !(lastAsk?.autoFixPr && destination?.limitEnds)), waits);
       setInflight(convId!, false);
       setStreamingIds((ids) => ids.filter((x) => x !== convId));
       delete abortsRef.current[convId!];
@@ -3046,20 +3050,29 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
             controller.signal.aborted || interruptsRef.current[convId!] || !settings.activeConnectionId) return;
         if (/out of credits/i.test(notice)) return;
         if (!at || (!confirmed && !providerError) || !mayResume(settingsRef.current.resumeAfterLimit, weekly)) return;
-        const planned = opts?.resumed;
-        const later = planned && known && at - planned.scheduledAt > 120000 &&
-          convsRef.current.find(c => c.id === convId)?.messages.slice(priorMessages.length + 1).some(m =>
-            m.role === "tool" ? !m.thought : m.role === "assistant" && m.content && !m.peer && m.content.trim() !== notice);
+        const planned = opts?.resumed?.lost ? undefined : opts?.resumed;
+        const later = planned && known && at - planned.scheduledAt > 120000 && progressed(notice);
         const retry = later ? undefined : planned;
         if (retry && (retry.corrected || !known ||
             lastRequest !== userMsg.createdAt || now - retry.scheduledAt > 60000 ||
             at - retry.scheduledAt > 120000)) return;
+        planResume(at, { weekly: weekly || undefined, corrected: retry ? true : undefined }, !!opts?.resumed);
+      };
+      const continueWhenBack = (raw: string) => {
+        if (onCodex || !claudeLost(raw) || side || redo || opts?.onPeerReply || (opts?.hidden && !userMsg.woke) || opts?.routineId || room || autoFixPr ||
+            destination?.peer || destination?.routineId || !settings.activeConnectionId) return;
+        const tried = progressed() || userMsg.resume?.source === "manual" ? 0 : userMsg.resume?.lost ?? 0;
+        if (tried < LOST_WAITS.length) planResume(Date.now() + LOST_WAITS[tried], { lost: tried + 1 }, !!userMsg.resume);
+      };
+      const progressed = (except?: string) => convsRef.current.find(c => c.id === convId)?.messages.slice(priorMessages.length + 1).some(m =>
+        m.role === "tool" ? !m.thought : m.role === "assistant" && m.content && !m.peer && m.content.trim() !== except);
+      const planResume = (at: number, why: Partial<NonNullable<Scheduled["resume"]>>, again: boolean) => {
         const pendingIds = !onCodex ? convsRef.current.find(c => c.id === convId)?.followUps
-          ?.filter(m => m.runId === runId || (retry && destination?.followUps?.some(f => f.id === m.id)))
+          ?.filter(m => m.runId === runId || (again && destination?.followUps?.some(f => f.id === m.id)))
           .map(m => m.id) : undefined;
         const item: Scheduled = {
           id: newId(), convId: convId!, at, text: CONTINUE_TEXT,
-          resume: { ...context, weekly: weekly || undefined, pendingIds: pendingIds?.length ? pendingIds : undefined, corrected: retry ? true : undefined, provider: onCodex ? "codex" : "claude", alterProfile, connection: settings.activeConnectionId, model: liveRuns.current[convId!]?.model ?? settings.model, userAt: lastRequest, mode: liveRuns.current[convId!]?.mode ?? mode, goal: (goalAsk ? goalAsk.action !== "clear" : !!restore?.goal && parseGoal(userMsg.content)?.action !== "clear") || undefined },
+          resume: { ...context, ...why, pendingIds: pendingIds?.length ? pendingIds : undefined, provider: onCodex ? "codex" : "claude", alterProfile, connection: settings.activeConnectionId!, model: liveRuns.current[convId!]?.model ?? settings.model, userAt: lastRequest, mode: liveRuns.current[convId!]?.mode ?? mode, goal: (goalAsk ? goalAsk.action !== "clear" : !!restore?.goal && parseGoal(userMsg.content)?.action !== "clear") || undefined },
         };
         resumeSet = true;
         setScheduled(prev => prev.some(x => x.convId === item.convId && (x.resume || (x.text === item.text && Math.abs(x.at - at) < 120000)))
@@ -3403,6 +3416,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
           }
           const explanation = await localError(msg, settings, localConn);
           if (controller.signal.aborted || interruptsRef.current[convId]) return;
+          if (outcome !== "limited") continueWhenBack(msg);
           setConvError(convId, explanation);
           if (room) bridgeRounds.current.delete(room);
           if (!opts?.onPeerReply) markFailed(convId, explanation, onCodex ? "codex" : "claude", userMsg.woke);
@@ -4092,13 +4106,13 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     const conv = conversations.find(c => c.id === item.convId);
     const selected = settingsFor(item.convId);
     const connection = settings.connections?.find(c => c.id === info.connection);
-    if (!connection || connection.apiKey || !isLocalAgentUrl(connection.baseUrl) || !conv) return false;
+    if (!connection || (connection.apiKey && !info.lost) || !isLocalAgentUrl(connection.baseUrl) || !conv) return false;
     const codex = isCodexUrl(connection.baseUrl);
     const profile = info.alterProfile ?? (codex ? conv.codexAlterProfile : conv.claudeAlterProfile) ?? false;
     const pending = codex ? [] : info.pendingIds ?? [];
     return (!info.provider || info.provider === (codex ? "codex" : "claude")) &&
       profile === (connection.alterProfile || false) && !conv.peer && !conv.bridge &&
-      (!conv.queue?.length || conv.queueHeld === "limit") &&
+      (!conv.queue?.length || (info.lost ? !!conv.queueHeld : conv.queueHeld === "limit")) &&
       (conv.followUps?.length ?? 0) === pending.length && !conv.followUps?.some((m, i) => m.id !== pending[i]) &&
       conv.folder === info.folder && conv.projectId === info.projectId &&
       conv.connectionId === info.connection && selected.activeConnectionId === info.connection &&
@@ -4116,6 +4130,22 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     }
     setScheduled(prev => prev.filter(x => x.id !== item.id));
   };
+  const resuming = useRef<Set<string>>(new Set());
+  const sendResume = async (item: Scheduled, opts: Parameters<typeof send>[0]) => {
+    if (!item.resume?.lost) return send(opts);
+    resuming.current.add(item.convId);
+    try {
+      await send(opts);
+    } finally {
+      resuming.current.delete(item.convId);
+      updateConversation(item.convId, c => ({ ...c }));
+    }
+  };
+  useEffect(() => {
+    const left = conversations.find(c => c.queueHeld === "lost" && !recovering.includes(c.id) && !streamingIds.includes(c.id) && !abortsRef.current[c.id] &&
+      !resuming.current.has(c.id) && !scheduled.some(x => x.convId === c.id && x.resume));
+    if (left) updateConversation(left.id, c => c.queueHeld !== "lost" ? c : { ...c, queueHeld: c.queue?.some(q => !q.autoFixPr) ? "stopped" : undefined });
+  }, [conversations, scheduled, streamingIds, recovering]);
   const sendScheduledNow = (item: Scheduled) => {
     if (heldForConnection(item)) return;
     firedRef.current.add(item.id);
@@ -4130,9 +4160,25 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
       updateConversation(item.convId, (c) => ({ ...c, queue: [...(c.queue ?? []), { text: item.text, quote: item.quote, expand: true }] }));
       return;
     }
-    void send({ text: item.text, quote: item.quote, expand: true, targetConvId: item.convId, resumed: item.resume ? { source: "manual", goal: item.resume.goal, userAt: item.resume.userAt, scheduledAt: item.at } : undefined });
+    void sendResume(item, { text: item.text, quote: item.quote, expand: true, targetConvId: item.convId, resumed: item.resume ? { source: "manual", goal: item.resume.goal, lost: item.resume.lost, userAt: item.resume.userAt, scheduledAt: item.at } : undefined });
   };
 
+  const reach = useRef<Record<string, { ok: number; next: number; wait: number }>>({});
+  const claudeBack = (id: string) => {
+    const now = Date.now();
+    const seen = reach.current[id] ??= { ok: 0, next: 0, wait: 5000 };
+    if (now - seen.ok < 5000) return true;
+    if (now < seen.next) return false;
+    seen.next = now + seen.wait;
+    seen.wait = Math.min(seen.wait * 2, 60_000);
+    const connection = settings.connections?.find(c => c.id === id);
+    void invoke<boolean>("claude_reachable", { alterProfile: profileOf(connection), apiKey: !!connection?.apiKey }).then(ok => {
+      if (!ok) return;
+      reach.current[id] = { ok: Date.now(), next: 0, wait: 5000 };
+      fireDueRef.current();
+    }).catch(() => {});
+    return false;
+  };
   const fireDueRef = useRef(() => {});
   fireDueRef.current = () => {
     const now = Date.now();
@@ -4141,7 +4187,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
       !scheduled.some(x => x.convId === c.id && (x.resume || x.text === CONTINUE_TEXT)));
     if (reset) updateConversation(reset.id, c => ({ ...c, queueHeld: undefined }));
     const picked: Scheduled[] = [];
-    const turnedOff = (x: Scheduled) => !!x.resume && !mayResume(settings.resumeAfterLimit, !!x.resume.weekly);
+    const turnedOff = (x: Scheduled) => !!x.resume && !x.resume.lost && !mayResume(settings.resumeAfterLimit, !!x.resume.weekly);
     const stale = scheduled.filter(x => x.resume && !storage.unreadChats().has(x.convId) && (turnedOff(x) || !validResume(x) || now - x.at > 24 * 60 * 60 * 1000));
     for (const item of stale) setConvInfo(item.convId, turnedOff(item) ? "Automatic retry cancelled because it is off in Settings." : now - item.at > 86400000
       ? "Automatic retry cancelled. More than a day has passed. Review the request before resending."
@@ -4153,6 +4199,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
       if (item.editDraft !== undefined || resumePaused(item) || item.at > now || firedRef.current.has(item.id) || stale.includes(item)) continue;
       if (streamingIds.includes(item.convId) || picked.some((x) => x.convId === item.convId)) continue;
       if (heldForConnection(item)) continue;
+      if (item.resume?.lost && !claudeBack(item.resume.connection)) continue;
       picked.push(item);
     }
     if (!picked.length) return;
@@ -4163,7 +4210,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
       if (!conv) continue;
       const peer = item.peer ?? conv.peer;
       if (peer) void sendToPeer(conv.id, peer, withQuote(item.quote, item.text)).then(sent => { if (!sent) finishedTurn(conv.id, 0, "failed", false, true); });
-      else void send({ text: item.text, quote: item.quote, expand: true, due: true, targetConvId: item.convId, resumed: item.resume ? { source: "automatic", goal: item.resume.goal, corrected: item.resume.corrected, userAt: item.resume.userAt, scheduledAt: item.at } : undefined });
+      else void sendResume(item, { text: item.text, quote: item.quote, expand: true, due: true, targetConvId: item.convId, resumed: item.resume ? { source: "automatic", goal: item.resume.goal, corrected: item.resume.corrected, lost: item.resume.lost, userAt: item.resume.userAt, scheduledAt: item.at } : undefined });
     }
   };
   const runDueRoutines = useRef(async () => {});
@@ -5344,7 +5391,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
   convsRef.current = conversations;
   const settingsRef = useRef(settings);
   settingsRef.current = settings;
-  const finishedTurn = (cid: string, ms: number, outcome: TurnOutcome, byRoutine = false, alone = false) => {
+  const finishedTurn = (cid: string, ms: number, outcome: TurnOutcome, byRoutine = false, alone = false, waits = false) => {
     const side = convsRef.current.find(c => c.id === cid && !c.side?.closed)?.side;
     const viewing = seen(cid) || (!!side && inView(side.of));
     if (side && !viewing) updateConversation(side.of, c => ({ ...c, unread: true }));
@@ -5362,6 +5409,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     const mins = Math.round(ms / 60000);
     if (outcome === "stopped") return;
     const body = outcome === "limited" ? "Usage limit reached. Check the chat for resume options."
+      : waits ? "The connection to Claude was lost. The task will continue when it is back."
       : outcome === "failed" ? "The task stopped. Open the chat to see what happened."
       : `Finished${mins >= 1 ? ` after ${mins} min` : ""}. Ready for you.`;
     void notify(conv?.title || "Alter", body, side?.of ?? cid);
@@ -6133,7 +6181,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
                       )}
                       {(m.content || m.quote) && (
                         <div className="ml-auto w-fit max-w-full chat-bubble whitespace-pre-wrap [overflow-wrap:anywhere]">
-                          {m.resume && <div className="mb-1 text-xs text-[var(--txt-dim)]">{m.resume.source === "automatic" ? "Automatic retry after usage reset" : "Manual retry"}</div>}
+                          {m.resume && <div className="mb-1 text-xs text-[var(--txt-dim)]">{resumeLabel(m.resume)}</div>}
                           {m.quote && (
                             <div className={`${m.content ? "mb-2 " : ""}message-quote line-clamp-3 border-l-2 border-[var(--bd)] pl-2.5 text-[0.8125rem] text-[var(--txt-dim)]`}>{m.quote}</div>
                           )}
@@ -6310,7 +6358,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
                   <div key={`q${k}`} className="flex justify-end animate-fade-up">
                     <div className="waiting-text max-w-[80%] rounded-xl border border-dashed border-[var(--bd)] px-4 py-2.5 text-sm leading-[1.5] whitespace-pre-wrap [overflow-wrap:anywhere] text-[var(--txt-dim)] [transform:translateZ(0)]">
                       <span className="mb-1 flex flex-wrap items-center justify-between gap-x-3 gap-y-0.5 text-xs text-[var(--txt-faint)]">
-                        {active.queueHeld ? active.queueHeld === "limit" ? "Paused at usage limit" : "Queue paused" : activeStreaming ? q.autoFixPr ? "Auto-fix will run after this turn" : runUnchanged && liveRun.provider === "api" && canSteer(q) ? "Will be read after the current step" : "Queued until this turn finishes" : "Choose a connection to send this message"}
+                        {active.queueHeld ? active.queueHeld === "limit" ? "Paused at usage limit" : active.queueHeld === "lost" ? "Sends after the task continues" : "Queue paused" : activeStreaming ? q.autoFixPr ? "Auto-fix will run after this turn" : runUnchanged && liveRun.provider === "api" && canSteer(q) ? "Will be read after the current step" : "Queued until this turn finishes" : "Choose a connection to send this message"}
                         <span className="ml-auto flex items-center gap-2 whitespace-nowrap">
                           {active.queueHeld && !activeStreaming && k === 0 && !scheduled.some(x => x.convId === activeId && x.resume) && (
                             <button type="button" className="min-h-6 text-[var(--txt)] underline" onClick={() => { updateConversation(activeId, c => ({ ...c, queueHeld: undefined })); focusComposer(); }}>Resume queue</button>
@@ -6357,7 +6405,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
                     }}>
                     <div className="waiting-text max-w-[80%] rounded-xl border border-dashed border-[var(--bd)] px-4 py-2.5 text-sm leading-[1.5] whitespace-pre-wrap [overflow-wrap:anywhere] text-[var(--txt-dim)] [transform:translateZ(0)]">
                       <span className="mb-1 flex flex-wrap items-center justify-between gap-x-3 gap-y-0.5 text-xs text-[var(--txt-faint)]">
-                        {item.editDraft !== undefined ? `Paused · ${whenLabel(item.at)}` : resumePaused(item) ? "Resume paused" : item.resume ? `Resumes ${whenLabel(item.at)}` : item.at <= Date.now() ? "Sends when this turn finishes" : `Sends ${whenLabel(item.at)}`}
+                        {item.editDraft !== undefined ? `Paused · ${whenLabel(item.at)}` : resumePaused(item) ? "Resume paused" : item.resume?.lost ? "Continues by itself" : item.resume ? `Resumes ${whenLabel(item.at)}` : item.at <= Date.now() ? "Sends when this turn finishes" : `Sends ${whenLabel(item.at)}`}
                         {item.peer && <span className="normal-case tracking-normal">→ {item.peer.name}</span>}
                         <span className="ml-auto flex items-center gap-2 whitespace-nowrap">
                           {item.editDraft !== undefined ? (
@@ -6409,7 +6457,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
                             editScheduled(item, { editDraft: undefined });
                             focusComposer();
                           }} />
-                      ) : resumePaused(item) ? `Switch back to ${modeLabels[item.resume?.mode ?? "auto"]} to resume automatically within 24 hours of the reset.` : item.resume?.corrected ? "The provider moved the reset time. Alter will try once more." : item.resume ? "Usage limit reached. Alter will try once after the reset." : item.text}
+                      ) : resumePaused(item) ? `Switch back to ${modeLabels[item.resume?.mode ?? "auto"]} to resume automatically within 24 hours${item.resume?.lost ? "" : " of the reset"}.` : item.resume?.lost ? "The connection to Claude was lost. Alter will continue when it is back." : item.resume?.corrected ? "The provider moved the reset time. Alter will try once more." : item.resume ? "Usage limit reached. Alter will try once after the reset." : item.text}
                       {changingTime === item.id && item.editDraft === undefined && <div className="mt-2 whitespace-normal">
                         <WhenPicker onPick={at => { editScheduled(item, { at }); setChangingTime(null); focusComposer(); }} />
                       </div>}

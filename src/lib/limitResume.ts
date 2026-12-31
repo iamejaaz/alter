@@ -1,11 +1,16 @@
 import type { UsageReading } from "./api";
-import { limitResetAt, type Settings } from "./store";
+import { limitResetAt, type Message, type Settings } from "./store";
 
 const FIVE_HOURS = 301 * 60000;
 const WEEK = 8 * 86400000;
 const spent = (window?: { percent: number }) => !!window && window.percent >= 100;
 
 export const weeklyNotice = (text: string) => /weekly|7.day/i.test(text);
+
+export const LOST_WAITS = [60_000, 300_000, 900_000];
+
+export const resumeLabel = (resume: NonNullable<Message["resume"]>) => resume.source === "manual" ? "Manual retry"
+  : resume.lost ? "Continued after the connection came back" : "Automatic retry after usage reset";
 
 export const mayResume = (setting: Settings["resumeAfterLimit"], weekly: boolean) =>
   setting === "all" || (setting !== "off" && !weekly);

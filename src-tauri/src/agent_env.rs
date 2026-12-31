@@ -49,6 +49,62 @@ pub fn apply(cmd: &mut std::process::Command, codex: bool, alter_profile: Profil
     Ok(())
 }
 
+#[tauri::command]
+pub async fn claude_reachable(alter_profile: Option<Profile>, api_key: bool) -> bool {
+    let profile = alter_profile.unwrap_or_default();
+    let env = saved(false, profile, api_key);
+    let mut env = crate::credentials::in_time(move || crate::credentials::fill_env(env)).await.unwrap_or_default();
+    env.extend(claude_settings(&settings_file(profile)));
+    let base = env.get("ANTHROPIC_BASE_URL").cloned().or_else(|| std::env::var("ANTHROPIC_BASE_URL").ok());
+    let proxy = ["HTTPS_PROXY", "https_proxy"].iter().find_map(|name| env.get(*name));
+    answers(base.as_deref().unwrap_or("https://api.anthropic.com"), proxy.and_then(|url| reqwest::Proxy::all(url).ok())).await
+}
+
+fn settings_file(profile: Profile) -> std::path::PathBuf {
+    let home = || std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE")).map(|home| std::path::PathBuf::from(home).join(".claude"));
+    let folder = if profile.own() { Some(profile.folder("claude")) } else { std::env::var_os("CLAUDE_CONFIG_DIR").map(Into::into).or_else(home) };
+    folder.unwrap_or_default().join("settings.json")
+}
+
+fn claude_settings(file: &std::path::Path) -> Values {
+    let settings: serde_json::Value = std::fs::read(file).ok().and_then(|text| serde_json::from_slice(&text).ok()).unwrap_or_default();
+    settings["env"].as_object().into_iter().flatten().filter_map(|(name, value)| Some((name.clone(), value.as_str()?.to_string()))).collect()
+}
+
+fn no_answer(error: &reqwest::Error) -> bool {
+    let mut cause: Option<&dyn std::error::Error> = Some(error);
+    while let Some(error) = cause {
+        if error.to_string().contains("certificate") {
+            return false;
+        }
+        cause = error.source();
+    }
+    !error.is_builder()
+}
+
+async fn answers(url: &str, proxy: Option<reqwest::Proxy>) -> bool {
+    let client = crate::http_builder().redirect(reqwest::redirect::Policy::none()).timeout(std::time::Duration::from_secs(5));
+    match proxy.into_iter().fold(client, |client, proxy| client.proxy(proxy)).build() {
+        Ok(client) => !matches!(client.head(url).send().await, Err(e) if no_answer(&e)),
+        Err(_) => true,
+    }
+}
+
+#[test]
+fn a_server_that_refuses_still_counts_as_reached() {
+    use std::io::{Read, Write};
+    let server = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let url = format!("http://{}", server.local_addr().unwrap());
+    std::thread::spawn(move || {
+        let (mut stream, _) = server.accept().unwrap();
+        let _ = stream.read(&mut [0; 1024]);
+        let _ = stream.write_all(b"HTTP/1.1 404 Not Found\r\ncontent-length: 0\r\nconnection: close\r\n\r\n");
+    });
+    let run = tokio::runtime::Runtime::new().unwrap();
+    assert!(run.block_on(answers(&url, None)));
+    assert!(!run.block_on(answers(&url, None)));
+}
+
 #[test]
 fn settings_reach_only_the_account_they_belong_to() {
     let _turn = crate::credentials::stand_in::use_it();

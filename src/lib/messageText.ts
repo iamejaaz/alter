@@ -3,6 +3,7 @@ import { markdownBody } from "../components/Markdown";
 import { mediaCaptions } from "../components/MediaStrip";
 import { foldPlaces } from "./chatSearch";
 import { baseName } from "./fileRef";
+import { resumeLabel } from "./limitResume";
 import type { Attachment, Message } from "./store";
 
 export function textNodes(el: HTMLElement) {
@@ -34,7 +35,7 @@ const status = (peer?: { name: string; status?: string }) => peer ? `→ ${peer.
 export async function readMessage({ m, failed, live }: MessageRow, base?: string | null): Promise<MessageText> {
   if (m.role === "user") return { parts: [
     ...(m.attachments ?? []).map(a => attachmentText(a, false)),
-    m.resume && (m.content || m.quote) ? m.resume.source === "automatic" ? "Automatic retry after usage reset" : "Manual retry" : "",
+    m.resume && (m.content || m.quote) ? resumeLabel(m.resume) : "",
     m.quote ?? "", m.content, status(m.peer), failed ? `Failed · ${m.failed}` : "",
   ] };
   const body = m.content ? markdownBody(m.content) : undefined;
