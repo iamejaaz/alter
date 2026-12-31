@@ -87,6 +87,7 @@ pub fn start(page: &str, target: &str, frame: impl Fn(Value) + Send + 'static) -
     });
     let link = Link { id, target: target.to_owned(), out, alive, frame, question };
     link.send("Page.enable", json!({}), None);
+    link.send("Inspector.enable", json!({}), None);
     link.send("Page.bringToFront", json!({}), None);
     *LINK.lock().unwrap_or_else(|e| e.into_inner()) = Some(link);
     Ok(id)
@@ -192,6 +193,8 @@ fn run(
             }
             drop(question);
             (frame.lock().unwrap_or_else(|e| e.into_inner()))(Value::Null);
+        } else if message["method"] == "Inspector.targetCrashed" {
+            (frame.lock().unwrap_or_else(|e| e.into_inner()))(json!({"crashed": true}));
         } else if message["method"] == "Page.fileChooserOpened" {
             let asked = &message["params"];
             (frame.lock().unwrap_or_else(|e| e.into_inner()))(json!({"files": asked["backendNodeId"], "many": asked["mode"] == "selectMultiple"}));

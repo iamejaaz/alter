@@ -243,7 +243,7 @@ export default function BrowserPane({ onClose, onAttach, first, agentUsed }: { o
       if (document.hidden) return;
       setPhoneWidth(Math.min(PHONE.width, view.clientWidth, Math.floor(view.clientHeight * PHONE.width / PHONE.height)));
       const page = phone ? PHONE : { width: view.clientWidth, height: view.clientHeight };
-      const frames = new Channel<string | PageQuestion | Download | FilesAsked | null>();
+      const frames = new Channel<string | PageQuestion | Download | FilesAsked | { crashed: true } | null>();
       frames.onmessage = frame => {
         if (closed || !imgRef.current) return;
         if (frame && typeof frame === "object" && "download" in frame) {
@@ -251,6 +251,7 @@ export default function BrowserPane({ onClose, onAttach, first, agentUsed }: { o
           return setDownload(frame);
         }
         if (frame && typeof frame === "object" && "files" in frame) return void chooseFiles(target, frame);
+        if (frame && typeof frame === "object" && "crashed" in frame) return setActError({ message: "This page stopped working. Reload it to go on." });
         if (typeof frame !== "string") {
           setQuestion(frame);
           if (!frame) restream.current?.();
