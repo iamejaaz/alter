@@ -95,11 +95,8 @@ export function useGit(folder: string | null) {
   useEffect(() => {
     if (!folder) return;
     let live = true;
-    void invoke("worktree_branch", { cwd: folder }).then(() => true, async e => {
-      if (!/not a git repository/i.test(String(e))) return true;
-      const repos = await invoke<unknown[] | null>("project_repos", { cwd: folder }).catch(() => null);
-      return !!repos?.length;
-    }).then(git => { if (live) setPlain(git ? null : folder); });
+    void invoke<unknown[] | null>("project_repos", { cwd: folder }).catch(() => null)
+      .then(repos => { if (live) setPlain(repos?.length ? null : folder); });
     return () => { live = false; };
   }, [folder]);
   return plain !== folder;

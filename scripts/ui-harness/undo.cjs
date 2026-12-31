@@ -49,7 +49,7 @@ const path = require("node:path");
           log.push(cmd);
           if (cmd === "save_conversations") for (const [id, data] of args.changed) if (id === window.chatId) sessionStorage.saved = data;
           if (cmd === "claude_code") window.calls.push([cmd, args.prompt, args.sessionId, args.rewind]);
-          if (cmd === "worktree_branch") { if (${JSON.stringify(scenario)} === "plain") throw "fatal: not a git repository"; return "main"; }
+          if (cmd === "project_repos") return ${JSON.stringify(scenario)} === "plain" ? [] : [{ name: "", folder: args.cwd }];
           if (/^checkpoint_/.test(cmd) && cmd !== "checkpoint_list") window.calls.push([cmd, args]);
           if (cmd === "checkpoint_list") return args.chat === window.chatId ? window.turns : [];
           if (cmd === "checkpoint_start") {
