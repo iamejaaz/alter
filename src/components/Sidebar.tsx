@@ -429,7 +429,6 @@ export default function Sidebar({
       onContextMenu={(e) => {
         if (editingId === c.id) return;
         e.preventDefault();
-        if (!selection.has(c.id)) selection.clear();
         if (menu) setMenu(null);
         else openMenu(c.id, e.currentTarget.querySelector<HTMLButtonElement>("[data-more]")!);
       }}
