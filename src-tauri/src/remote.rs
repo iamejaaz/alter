@@ -174,7 +174,10 @@ impl Remote {
     async fn bind(&self, relay: &str) -> Result<Endpoint, String> {
         let url: RelayUrl = relay.parse().map_err(|_| "relay address")?;
         let key = lock(&self.store).data.as_ref().map_err(Clone::clone)?.mac();
-        Endpoint::builder(presets::Minimal)
+        let builder = Endpoint::builder(presets::Minimal);
+        #[cfg(test)]
+        let builder = tests::here(builder);
+        builder
             .secret_key(key)
             .alpns(self.alpns())
             .relay_mode(if cfg!(test) { RelayMode::Disabled } else { RelayMode::Custom(RelayMap::from_iter([RelayConfig::from(url)])) })

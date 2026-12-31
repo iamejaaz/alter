@@ -110,10 +110,14 @@ impl Mac {
     }
 }
 
+pub(super) fn here(builder: iroh::endpoint::Builder) -> iroh::endpoint::Builder {
+    builder.clear_ip_transports().bind_addr("127.0.0.1:0").unwrap().portmapper_config(PortmapperConfig::Disabled)
+}
+
 impl Phone {
     async fn new() -> Self {
         let link = SecretKey::from_bytes(&wire::random().unwrap());
-        let endpoint = Endpoint::builder(presets::Minimal).secret_key(link.clone()).relay_mode(RelayMode::Disabled).bind().await.unwrap();
+        let endpoint = here(Endpoint::builder(presets::Minimal)).secret_key(link.clone()).relay_mode(RelayMode::Disabled).bind().await.unwrap();
         Phone { link, sign: SigningKey::from_slice(&wire::random::<32>().unwrap()).unwrap(), endpoint }
     }
 
