@@ -1,6 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
 import { useEffect, useRef, useState } from "react";
-import { Routine, Schedule, Connection, Project, newId, routineLabels, routineProblem, scheduleLabel } from "../lib/store";
+import { Routine, Schedule, Connection, Project, isCodexUrl, newId, routineLabels, routineProblem, scheduleLabel } from "../lib/store";
 import { confirmDialog } from "../lib/confirm";
 import { placeLabel, routinePlace, scheduleReader } from "../lib/routinePlace";
 import { baseName, projectLabel } from "../lib/chatProject";
@@ -136,6 +136,7 @@ export default function RoutinesPage({
   const problem = problemFor(draft.connectionId);
   const selected = connections.find(c => c.id === draft.connectionId);
   const model = draft.model || selected?.model;
+  const canRead = connections.some(c => !isCodexUrl(c.baseUrl));
   const reader = problem ? undefined : scheduleReader(connections, draft.connectionId);
   const generate = async () => {
     if (!desc.trim() || generating || !reader) return;
@@ -236,7 +237,7 @@ export default function RoutinesPage({
           </button>
         </div>
         <p className="pb-2 text-[0.8125rem] text-[var(--txt-dim)]">
-          Prompts Alter runs on a schedule while it is open. Runs show under the routine in the sidebar. You can also create one by telling Alter in a chat, like "every weekday at 9am, write a short plan for my day".
+          Prompts Alter runs on a schedule while it is open. Runs show under the routine in the sidebar. {canRead && <>You can also create one by telling Alter in a Claude Code or API chat, like "every weekday at 9am, write a short plan for my day".</>}
         </p>
         {unreadableRuns && (
           <p role="alert" className="pb-2 text-[0.8125rem] text-[var(--danger)] [overflow-wrap:anywhere]">
@@ -278,7 +279,7 @@ export default function RoutinesPage({
         <SettingsBack label="Back to routines" onBack={() => void leave()} />
         <SettingsHeading>{draft.id ? "Edit routine" : "New routine"}</SettingsHeading>
       </div>
-      <Row title={<label htmlFor="routine-description">Describe it</label>} desc={!reader ? "Choose Claude Code or an API under Run on to fill in the schedule." : `${reader.name} will turn your description into a schedule. You can edit it before saving.`}>
+      <Row title={<label htmlFor="routine-description">Describe it</label>} desc={!reader ? canRead ? "Choose Claude Code or an API under Run on to fill in the schedule." : "Filling in needs a Claude Code or API connection. Set the schedule below." : `${reader.name} will turn your description into a schedule. You can edit it before saving.`}>
         <div className="flex gap-2">
           <input
             id="routine-description"
