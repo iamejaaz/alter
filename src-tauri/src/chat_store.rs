@@ -69,7 +69,13 @@ fn index(dir: &Path, open: Option<&str>) -> Result<Option<String>, String> {
     let file = storage_file(dir.join("_order.json"))?;
     let order = match std::fs::read(&file) {
         Ok(data) => data,
-        Err(e) if e.kind() == ErrorKind::NotFound => return Ok(None),
+        Err(e) if e.kind() == ErrorKind::NotFound => {
+            let ids = newest_first(dir)?;
+            if ids.is_empty() || legacy(dir)?.is_some() {
+                return Ok(None);
+            }
+            serde_json::to_vec(&ids).map_err(|e| e.to_string())?
+        }
         Err(e) => return Err(format!("Cannot read the chat index: {e}")),
     };
     let ids = match serde_json::from_slice::<Vec<String>>(&order) {
@@ -230,6 +236,10 @@ mod tests {
             assert_eq!(index["first"][1]["id"], "new");
             assert_eq!(fs::read_to_string(dir.join("_order.json.damaged")).unwrap(), damaged);
         }
+        fs::remove_file(dir.join("_order.json")).unwrap();
+        assert_eq!(index(&dir, None).unwrap(), None);
+        fs::remove_file(base.path().join("conversations.json")).unwrap();
+        assert_eq!(serde_json::from_str::<Value>(&index(&dir, None).unwrap().unwrap()).unwrap()["order"], json!(["new", "unlisted"]));
         save().unwrap();
         for broken in ["{", r#"{"id":"new","messages":{}}"#, r#"{"id":"other","messages":[]}"#] {
             fs::write(dir.join("new.json"), broken).unwrap();
