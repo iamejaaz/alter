@@ -4683,7 +4683,12 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     const ask = activeId ? asks[activeId]?.[0] : undefined;
     heard.current = { id: activeId, streaming: activeStreaming, ask };
     if (was.id !== activeId) return setSpoken("");
-    if (ask && ask !== was.ask) return setSpoken(ask.questions?.length ? `Question: ${ask.questions[0].question}` : `Approval needed: ${askTitle(ask)}`);
+    if (ask && ask !== was.ask) {
+      const text = ask.questions?.length ? `Question: ${ask.questions[0].question}` : `Approval needed: ${askTitle(ask)}`;
+      setSpoken("");
+      window.setTimeout(() => { if (heard.current.ask === ask) setSpoken(text); }, 100);
+      return;
+    }
     if (activeStreaming) return ask ? undefined : setSpoken("");
     if (!was.streaming) return;
     const last = active?.messages[active.messages.length - 1];
