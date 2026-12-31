@@ -207,6 +207,12 @@ function withoutJson(text: string) {
   return at < 0 || (after >= 0 && text.slice(after + 4).trim()) ? text : text.slice(0, at).trimEnd();
 }
 
+export const readLater = (chat: Conversation, running: boolean) => running ? (chat.followUps ?? []).filter(f => !chat.activeRun || f.runId === chat.activeRun.id) : [];
+export function notRead(chat: Conversation, from: "panel" | "phone", said: Message[]) {
+  const lost = (chat.followUps ?? []).filter(f => f.from === from && f.createdAt > (said[said.length - 1]?.createdAt ?? 0)).map(f => f.text.slice(0, 80));
+  return lost.length ? `This may not have been read: ${lost.join(", ")}` : "";
+}
+
 export function viewOf({ chat, cards, running, step = "", error = "", notice = "", live, connected, model }: {
   chat: Conversation;
   cards: PanelCard[];
@@ -242,14 +248,15 @@ export function viewOf({ chat, cards, running, step = "", error = "", notice = "
   const failed = asked >= 0 && !running ? all[asked].failed ?? "" : "";
   const final = said[said.length - 1];
   const stopped = !running && !error && !failed && (final?.stopped || final?.role === "user" || steps[steps.length - 1] === "Interrupted");
-  const unread = running ? [] : (chat.followUps ?? []).filter(f => f.from === "panel" && f.createdAt > (final?.createdAt ?? 0)).map(f => f.text.slice(0, 80));
+  const problem = error || failed;
+  const unsure = running ? "" : notRead(chat, "panel", said);
   return {
     chat: chat.id, title: chat.title, running, step: running ? stepWords(step).slice(0, 200) : "", steps,
-    notice: notice || (unread.length ? `This may not have been read: ${unread.join(", ")}` : "") || (stopped ? "Stopped." : ""), error: error || failed,
+    notice: notice || unsure || (stopped ? "Stopped." : ""), error: problem && [problem, unsure].filter(Boolean).join(" "),
     blocked: chat.folder ? "has_folder" : connected ? "" : "no_connection",
     connection: chat.connectionId ?? "", model,
     queued: [
-      ...(running ? chat.followUps ?? [] : []).map(f => f.text),
+      ...readLater(chat, running).map(f => f.text),
       ...(chat.queue ?? []).filter(q => !q.autoFixPr).map(q => q.display ?? q.text),
     ],
     count: said.length, earlier: messages.length < said.length, messages, asks: cards,

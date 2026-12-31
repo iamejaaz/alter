@@ -1,7 +1,7 @@
 import type { ToolAsk } from "./api";
 import { askTitle, plainText, str } from "./askText";
 import { FOLDER_GONE, FOLDER_GONE_PHONE, FOLDER_LOCKED, FOLDER_LOCKED_PHONE } from "./folderGone";
-import { cardOf, detailOf, MAX_DETAIL, spoken, stepWords, withoutNotes, type PanelCard } from "./panelChat";
+import { cardOf, detailOf, MAX_DETAIL, notRead, readLater, spoken, stepWords, withoutNotes, type PanelCard } from "./panelChat";
 import type { Attachment, Conversation, Message, Mode } from "./store";
 
 export interface PhoneCard extends Omit<PanelCard, "always"> { note: string; raw: string }
@@ -80,6 +80,7 @@ export function phoneViewOf({ chat, cards, running, step = "", error = "", notic
   const failed = running ? "" : asked?.failed ?? "";
   const last = chat.messages.filter(m => !m.hidden).pop();
   const stopped = last?.stopped || !!last && !last.peer && !last.handoff && (last.role !== "assistant" || !last.content);
+  const unsure = running ? "" : notRead(chat, "phone", said);
   const problem = error || failed;
   const queued = (chat.queue ?? []).filter(q => !q.autoFixPr);
   const sendMore = chat.queueHeld === "stopped" && chat.queue?.every(q => q.from === "phone");
@@ -87,10 +88,10 @@ export function phoneViewOf({ chat, cards, running, step = "", error = "", notic
     ? `Waiting messages are paused. To go on, ${sendMore ? "send another message or " : ""}click Resume queue in Alter on your Mac.` : "";
   return {
     chat: chat.id, title: chat.title, mode, forced, running, run: running ? chat.activeRun?.id ?? "" : "", step: running ? stepWords(step).slice(0, 200) : "",
-    notice: [notice, held].filter(Boolean).join("\n") || (!running && !error && !failed && stopped ? "Stopped." : ""), error: problem === FOLDER_GONE ? FOLDER_GONE_PHONE : FOLDER_LOCKED.test(problem) ? FOLDER_LOCKED_PHONE : problem,
+    notice: [notice, unsure, held].filter(Boolean).join("\n") || (!running && !error && !failed && stopped ? "Stopped." : ""), error: problem === FOLDER_GONE ? FOLDER_GONE_PHONE : FOLDER_LOCKED.test(problem) ? FOLDER_LOCKED_PHONE : problem && [problem, unsure].filter(Boolean).join(" "),
     blocked: connected ? "" : "The connection of this chat was removed. Open Alter on your Mac and choose another one.",
     queued: [
-      ...(running ? chat.followUps ?? [] : []).map(f => ({ text: f.text, req: f.req ?? "" })),
+      ...readLater(chat, running).map(f => ({ text: f.text, req: f.req ?? "" })),
       ...queued.map(q => ({ text: (q.display ?? q.text) || filesOf(q.attachments), req: q.req ?? "" })),
     ],
     count: said.length, messages: pageOf(said, said.length), asks: cards,
