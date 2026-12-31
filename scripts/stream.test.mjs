@@ -294,6 +294,9 @@ test("local agents receive only dialogue missed across switches and restarts", (
   assert.equal(api.localHistory(turns, "codex", true), "");
   assert.equal(api.localHistory(turns, "claude", false), "User: Optimize\n\nAssistant: Patched");
   assert.match(api.localHistory([...turns, { role: "user", content: "Rename it", failed: "limit reached" }], "claude", false), /User: \[This request got no complete answer\.\]\nRename it$/);
+  const failed = [...turns, { role: "user", content: "Rename it", failed: "limit reached", failedBy: "codex" }];
+  assert.equal(api.localHistory(failed, "codex", true), "");
+  assert.match(api.localHistory(failed, "codex", false), /Rename it$/);
   turns.push(
     { role: "user", content: "Review" },
     { role: "tool", content: "raw", toolResults: [{ output: "private" }] },

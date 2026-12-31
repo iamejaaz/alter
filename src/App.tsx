@@ -3394,7 +3394,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
           if (controller.signal.aborted || interruptsRef.current[convId]) return;
           setConvError(convId, explanation);
           if (room) bridgeRounds.current.delete(room);
-          if (!opts?.onPeerReply && !userMsg.woke) markFailed(convId, explanation);
+          if (!opts?.onPeerReply && !userMsg.woke) markFailed(convId, explanation, onCodex ? "codex" : "claude");
           else updateConversation(convId, (c) => ({ ...c, messages: c.messages.filter((m, i) => i !== c.messages.length - 1 || !!m.content) }));
         } else markStopped(convId);
       } finally {
@@ -4183,14 +4183,14 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
       const last = c.messages[c.messages.length - 1];
       return last?.role === "assistant" && last.content ? { ...c, messages: [...c.messages.slice(0, -1), { ...last, stopped: true, ...(reasoning === undefined ? {} : { reasoning }) }] } : c;
     });
-  const markFailed = (cid: string, why: string) =>
+  const markFailed = (cid: string, why: string, failedBy?: Message["failedBy"]) =>
     updateConversation(cid, (c) => {
       const msgs = c.messages.filter((m, i) => !(i === c.messages.length - 1 && m.role === "assistant" && !m.content));
       let last = -1;
       msgs.forEach((m, i) => {
         if (m.role === "user" && !m.hidden) last = i;
       });
-      return { ...c, messages: msgs.map((m, i) => (i === last ? { ...m, failed: why } : m)) };
+      return { ...c, messages: msgs.map((m, i) => (i === last ? { ...m, failed: why, failedBy } : m)) };
     });
   const retryAnswer = (idx: number) => {
     if (!active || activeStreaming || idx < 0) return;

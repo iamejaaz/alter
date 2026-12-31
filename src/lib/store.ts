@@ -28,6 +28,8 @@ export interface SentPage {
   selection: boolean;
 }
 
+type LocalAgent = "codex" | "claude";
+
 export interface Message {
   resume?: { goal?: boolean; corrected?: boolean; source: "automatic" | "manual"; userAt: number; scheduledAt: number };
   limitMessage?: string;
@@ -37,7 +39,7 @@ export interface Message {
   thought?: boolean;
   reasoning?: string;
   createdAt?: number;
-  localReply?: "codex" | "claude";
+  localReply?: LocalAgent;
   sessionPoint?: { session: string; at: string; folder: string | null; profile: Profile; project?: string };
   localUsage?: { session: string; model: string; used: number; capacity: number };
   role: "user" | "assistant" | "system" | "tool";
@@ -61,6 +63,7 @@ export interface Message {
   hidden?: boolean;
   woke?: boolean;
   failed?: string;
+  failedBy?: LocalAgent;
   stopped?: boolean;
   summary?: string;
   facts?: string[];

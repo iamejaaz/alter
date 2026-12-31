@@ -239,7 +239,7 @@ function selectDialogue(turns: string[], budget: number, prompt: string) {
 export function localHistory(messages: Message[], provider: LocalProvider, resume: boolean, budget = 60000, prompt = "") {
   let start = resume ? messages.length : 0;
   while (start && messages[start - 1].localReply !== provider) start--;
-  const missed = messages.slice(start).filter((m) => !m.peerPrompt && (m.role === "user" || !m.failed))
+  const missed = messages.slice(start).filter((m) => !m.peerPrompt && (!m.failed || (m.role === "user" && !(resume && m.failedBy === provider))))
     .map(m => m.failed ? { ...m, content: unansweredNote + spoken(m), prompt: undefined } : m);
   const cut: Message[] = [];
   for (let i = start - 1; i >= 0 && (messages[i].localReply !== provider || messages[i].stopped); i--) {
