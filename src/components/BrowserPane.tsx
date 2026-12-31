@@ -351,8 +351,8 @@ export default function BrowserPane({ onClose, onAttach, first, agentUsed }: { o
   };
 
   const createTab = () => {
-    if (creating) return;
     setCreating(true);
+    newTab.current = null;
     addressRef.current?.focus();
     setAddress("");
     const tab: NonNullable<typeof opening.current> = opening.current = { id: invoke<string>("pane_new_tab").then(id => {
