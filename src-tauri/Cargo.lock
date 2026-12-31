@@ -80,7 +80,7 @@ dependencies = [
 
 [[package]]
 name = "alter"
-version = "0.2.111"
+version = "0.2.112"
 dependencies = [
  "base64 0.22.1",
  "block2",
