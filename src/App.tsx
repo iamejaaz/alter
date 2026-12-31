@@ -3386,7 +3386,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
             ...c.messages.slice(0, -1),
             ...(reply.content ? [reply] : []),
           ].filter((m, i, all) => !m.woke || i < all.length - 1)
-            .map(m => userMsg.woke && m.failed && m.createdAt === lastRequest ? { ...m, failed: undefined, failedBy: undefined } : m),
+            .map(m => userMsg.woke && m.failed && m.failedWoke && m.createdAt === lastRequest ? { ...m, failed: undefined, failedBy: undefined, failedWoke: undefined } : m),
         }));
         outcome = interrupted ? "stopped" : limitMessage ? "limited" : "finished";
         if (!interrupted && limitMessage) scheduleRecovery(limitMessage, false);
@@ -3405,7 +3405,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
           if (controller.signal.aborted || interruptsRef.current[convId]) return;
           setConvError(convId, explanation);
           if (room) bridgeRounds.current.delete(room);
-          if (!opts?.onPeerReply) markFailed(convId, explanation, onCodex ? "codex" : "claude");
+          if (!opts?.onPeerReply) markFailed(convId, explanation, onCodex ? "codex" : "claude", userMsg.woke);
           else updateConversation(convId, (c) => ({ ...c, messages: c.messages.filter((m, i) => i !== c.messages.length - 1 || !!m.content) }));
         } else markStopped(convId);
       } finally {
@@ -4194,14 +4194,14 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
       const last = c.messages[c.messages.length - 1];
       return last?.role === "assistant" && last.content ? { ...c, messages: [...c.messages.slice(0, -1), { ...last, stopped: true, ...(reasoning === undefined ? {} : { reasoning }) }] } : c;
     });
-  const markFailed = (cid: string, why: string, failedBy?: Message["failedBy"]) =>
+  const markFailed = (cid: string, why: string, failedBy?: Message["failedBy"], woke = false) =>
     updateConversation(cid, (c) => {
       const msgs = c.messages.filter((m, i) => !(i === c.messages.length - 1 && m.role === "assistant" && !m.content));
       let last = -1;
       msgs.forEach((m, i) => {
         if (m.role === "user" && !m.hidden) last = i;
       });
-      return { ...c, messages: msgs.map((m, i) => (i === last ? { ...m, failed: why, failedBy } : m)) };
+      return { ...c, messages: msgs.map((m, i) => (i === last ? { ...m, failed: why, failedBy, failedWoke: (woke && (!m.failed || m.failedWoke)) || undefined } : m)) };
     });
   const retryAnswer = (idx: number) => {
     if (!active || activeStreaming || idx < 0) return;

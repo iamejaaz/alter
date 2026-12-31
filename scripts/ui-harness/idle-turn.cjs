@@ -216,6 +216,28 @@ const bash = (id, command) => [
     await idle();
     assert((await saved()).messages.filter(m => m.role === "user" && !m.hidden).at(-1).failed.includes("Provider unavailable."));
     await page.getByText(/Provider unavailable/).first().waitFor();
+    const failed = async () => (await saved()).messages.filter(m => m.failed).map(m => m.content);
+    const bad = { type: "result", is_error: true, result: "Provider unavailable." };
+    const good = [say("The server is ready."), { type: "result", result: "The server is ready." }];
+    const wakeAgain = async (n, ...events) => {
+      await page.evaluate(() => window.wake());
+      await called("claude_wake", n);
+      await emit(...events);
+      await finish();
+      await idle();
+    };
+    await wakeAgain(3, ...good);
+    assert.deepEqual(await failed(), []);
+    await box.fill("Write the summary.");
+    await box.press("Enter");
+    await called("claude_code", 5);
+    await emit(bad);
+    await finish();
+    await idle();
+    await wakeAgain(4, bad);
+    await wakeAgain(5, ...good);
+    assert.equal((await saved()).messages.at(-1).content, "The server is ready.");
+    assert.deepEqual(await failed(), ["Write the summary."]);
     await page.evaluate(() => window.wake({ convId: "gone" }));
     await called("claude_close");
     assert.deepEqual(await calls("claude_close"), [{ convId: "gone" }]);
@@ -244,7 +266,7 @@ const bash = (id, command) => [
       await idle();
       const added = (await saved()).messages.slice(before.length).map(m => m.content);
       assert.deepEqual(added, stop ? [] : ["Claude continued this chat by itself.", "The folder is gone."]);
-      assert(!(await saved()).messages.some(m => m.failed));
+      assert.deepEqual(await failed(), ["Write the summary."]);
       assert.equal((await calls("claude_wake")).length, 1);
     }
     assert.deepEqual(errors, []);

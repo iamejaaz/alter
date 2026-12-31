@@ -64,6 +64,7 @@ export interface Message {
   woke?: boolean;
   failed?: string;
   failedBy?: LocalAgent;
+  failedWoke?: boolean;
   stopped?: boolean;
   cutOff?: boolean;
   summary?: string;
