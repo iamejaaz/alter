@@ -336,12 +336,16 @@ export default function Sidebar({
     selection.clear();
     onDelete(selected.map((c) => c.id));
   };
+  let spare = rowsAtOnce;
   const renderSection = (s: Section) => {
     const folded = isFolded(s.key);
     const isProject = s.folder !== undefined;
     const kept = [activeId, editingId, wanted.current, menu?.id, dragged];
-    const ranges = joined([[0, rowsAtOnce], drawn.current.get(s.key) ?? [0, 0],
+    const first = folded ? 0 : Math.min(spare, s.items.length);
+    spare -= first;
+    const ranges = joined([[0, first], drawn.current.get(s.key) ?? [0, 0],
       ...s.items.flatMap((c, i): Range[] => kept.includes(c.id) ? [[i - rowsAtOnce / 2, i + rowsAtOnce / 2]] : [])], s.items.length);
+    if (ranges[0]?.[0] !== 0) ranges.unshift([0, 0]);
     return (
       <div key={s.key}>
         <GroupHeader
