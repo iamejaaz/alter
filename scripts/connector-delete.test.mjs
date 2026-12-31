@@ -44,6 +44,7 @@ for (const confirmed of [false, true]) {
       "../lib/systemKeys": lib("systemKeys"),
       "../lib/escape": { useEscapeHold() {} },
       "../lib/settingsForm": { heldForm() {}, useHeldForm() {}, useReturnFocus() {} },
+      "./NeedsNode": { useNodeMissing: () => false, NeedsNode() {} },
       "../lib/confirm": { confirmDialog: async message => { prompts.push(message); return confirmed; } },
     };
     load(exports, name => modules[name] ?? {});
