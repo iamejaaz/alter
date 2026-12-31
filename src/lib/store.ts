@@ -65,6 +65,7 @@ export interface Message {
   failed?: string;
   failedBy?: LocalAgent;
   stopped?: boolean;
+  cutOff?: boolean;
   summary?: string;
   facts?: string[];
   factsRoom?: number;

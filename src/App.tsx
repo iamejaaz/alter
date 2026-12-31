@@ -244,7 +244,7 @@ export function groupMessages(messages: Message[], streaming = false): RenderIte
     askedEnd = 0;
   };
   const markStopped = (m: Message, i: number) => {
-    if (m.stopped && asked >= 0) items.push({ kind: "stopped", key: `p${i}`, index: asked, partial: true });
+    if (m.stopped && asked >= 0) items.push({ kind: "stopped", key: `p${i}`, index: asked, partial: !m.cutOff, begun: m.cutOff });
   };
   messages.forEach((m, i) => {
     if (m.role === "user" && !m.peer && !m.woke) closeFailed();
@@ -1504,7 +1504,11 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
             !uncertain && !limited && !chat.queue?.length && request &&
             !request.failed && !stuck && !request.peerPrompt && !request.hidden;
           const kept = resume ? chat : undoRetry(chat);
-          return { ...kept, activeRun: undefined, checkpoint: undefined, messages: settled(kept.messages),
+          const left = settled(kept.messages);
+          const end = left[left.length - 1];
+          if (saved && !resume && !limited && kept.messages === chat.messages && left.length - 1 > saved.start && plainReply(end) && (http || run?.status === "interrupted"))
+            left[left.length - 1] = { ...end, stopped: true, cutOff: true };
+          return { ...kept, activeRun: undefined, checkpoint: undefined, messages: left,
             queueHeld: chat.queue?.length ? (limited ? "limit" : "stopped") : undefined,
             queue: resume ? [{ text: RESUME_TEXT, goal: (saved?.goal && parseGoal(request.content)?.action !== "clear") || undefined, attachments: request.attachments?.filter(a => a.kind === "image"), mode: http && (saved?.mode === "ask" || (saved?.mode === "edits" && mode === "auto")) ? "ask" : undefined }] : chat.queue };
         });
