@@ -4,6 +4,7 @@ import { baseName } from "../lib/chatProject";
 import { confirmDialog } from "../lib/confirm";
 import { changedText, commitsText, ignoredNames, inFolder, lossText, removeWorktree, type WorktreeState } from "../lib/worktrees";
 import { busyProjectShells, projectShells } from "../lib/projectShell";
+import { FILES } from "./OpenIn";
 import Row, { action } from "./SettingsRow";
 
 interface Entry { path: string; branch: string; repo: string | null }
@@ -100,7 +101,8 @@ export default function Worktrees({ chats, unread, onRelease }: { chats: Worktre
                   <p className="truncate text-[var(--txt-dim)]">{[entry.repo && baseName(entry.repo), users.length ? users.map(chat => chat.title + (chat.archived ? " (archived)" : "")).join(", ") : unread ? "Maybe used by a chat that could not be opened" : "No chat", size !== undefined && sizeText(size)].filter(Boolean).join(" · ")}</p>
                   <p className={can ? "text-[var(--txt-faint)]" : "text-[var(--txt-dim)]"}>{why || (!ready ? "Checking…" : [ready.commits && commitsText(ready.commits), ignoredNames([ready]) && `Files Git ignores: ${ignoredNames([ready])}`].filter(Boolean).join(" · ") || "Nothing to lose")}</p>
                 </div>
-                <button className={action} disabled={!can || working} title={can ? undefined : why || "Checking"} onClick={() => void remove([entry])}>Remove</button>
+                {!entry.repo ? <button className={action} onClick={() => { setError(""); void invoke("media_reveal", { path: entry.path }).catch(e => setError(String(e))); }}>Show in {FILES}</button>
+                : <button className={action} disabled={!can || working} title={can ? undefined : why || "Checking"} onClick={() => void remove([entry])}>Remove</button>}
               </li>
             );
           })}
