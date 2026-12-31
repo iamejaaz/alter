@@ -489,7 +489,7 @@ The globe button (**Browser**) in the chat header shows the agent browser next t
 Settings, Connectors. MCP servers that give Claude Code and Codex chats extra tools.
 
 - **Apps** lists Notion, Linear, Supabase, and Jira and Confluence. Click **Connect**, confirm, and approve on the app's own page in your browser. Your next message can then use the app, also in chats that are already open. In Auto mode chats read and change data in a connected app without asking.
-  - Claude Code or Codex does the sign in and keeps it. Alter never sees or stores it. Each agent, and each Alter profile, has its own sign in. When your connections use more than one, an app has a **Sign in** button for each, and after the first sign in a line for each. Chats with a custom API cannot use apps.
+  - Claude Code or Codex does the sign in and keeps it. Alter never sees or stores it. Each agent, and each Alter profile, has its own sign in. When your connections use more than one, an app has a **Connect** button for each, and after the first sign in a line for each. Chats with a custom API cannot use apps.
   - A sign in waits up to 5 minutes and goes on when you close Settings. **Cancel** stops it. Quitting Alter stops it too. The connector is added only after the sign in worked.
   - The state is checked when you open the page, only for apps you have added. Until the answer arrives you see the last known state.
   - When Codex already has another server with the same name in its `config.toml`, the new connector gets a number, for example "Linear 2".

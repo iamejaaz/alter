@@ -72,7 +72,7 @@ function AppRow({ app, connector, logins, apps, problem, onToggle, onEdit }: {
     if (connector && state === "connected") return { state, text: connector.enabled ? "Connected" : "Connected, turned off" };
     if (connector && state === "checking") return { state, text: "Checking…" };
     if (connector && row?.before) return { state, text: "Signed out. Sign in again to use it.", button: "Sign in" };
-    return { state, text: "Not connected", button: only ? "Connect" : "Sign in" };
+    return { state, text: "Not connected", button: "Connect" };
   };
   const text = (login: NamedLogin) => {
     const s = status(login);
@@ -86,7 +86,7 @@ function AppRow({ app, connector, logins, apps, problem, onToggle, onEdit }: {
   const button = (login: NamedLogin) => {
     const { state, button: name, again } = status(login);
     if (!name) return null;
-    const label = short && name === "Sign in" ? `${name} to ${login.label}` : name;
+    const label = short && name === "Connect" ? `${name} to ${login.label}` : name;
     return (
       <button
         key={loginKey(login)}
