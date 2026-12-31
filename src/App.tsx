@@ -6447,7 +6447,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
                 if (!el) return;
                 atBottomRef.current = true;
                 if (historyEnd !== undefined) flushSync(showLatest);
-                const instant = latestStart > 0 || activeStreaming || window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+                const instant = latestStart > 0 || activeStreaming || !!el.querySelector("[data-undrawn]") || window.matchMedia("(prefers-reduced-motion: reduce)").matches;
                 el.scrollTo({ top: el.scrollHeight, behavior: instant ? "instant" : "smooth" });
                 focusComposer();
               }}
