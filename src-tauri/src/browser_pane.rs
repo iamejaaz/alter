@@ -94,8 +94,8 @@ pub(crate) struct HeldTab {
 }
 
 impl std::ops::Deref for HeldTab {
-    type Target = Tab;
-    fn deref(&self) -> &Tab {
+    type Target = Arc<Tab>;
+    fn deref(&self) -> &Arc<Tab> {
         &self.tab
     }
 }
@@ -122,7 +122,10 @@ pub(crate) fn find_tab(browser: &Browser, target: &str) -> Result<Arc<Tab>, Stri
 #[tauri::command]
 pub async fn pane_close_tab(state: tauri::State<'_, PaneState>, target: String) -> Result<(), String> {
     blocking(state.inner(), move |state| {
-        let r = tab(state, &target).and_then(|t| t.close(false).map(|_| ()).map_err(|e| e.to_string()));
+        let r = tab(state, &target).and_then(|t| {
+            let closed = within(&t, |tab| tab.close(false).map(|_| ()).map_err(|e| e.to_string()));
+            if silent(&closed) { Ok(()) } else { closed }
+        });
         drop_on_error(state, r)
     }).await
 }
@@ -169,36 +172,58 @@ fn drop_on_error<T>(state: &PaneState, r: Result<T, String>) -> Result<T, String
     r
 }
 
-fn page_size(tab: &Tab) -> Vec<f64> {
-    text(tab, "JSON.stringify([innerWidth, innerHeight])")
-        .ok()
-        .and_then(|s| serde_json::from_str::<Vec<f64>>(&s).ok())
-        .unwrap_or_else(|| vec![0.0, 0.0])
+const SILENT: &str = "The browser did not answer.";
+
+fn within<T: Send + 'static>(tab: &Arc<Tab>, work: impl FnOnce(&Tab) -> Result<T, String> + Send + 'static) -> Result<T, String> {
+    let (done, result) = std::sync::mpsc::channel();
+    let tab = tab.clone();
+    std::thread::spawn(move || done.send(work(&tab)));
+    result.recv_timeout(Duration::from_secs(3)).unwrap_or_else(|_| Err(SILENT.into()))
 }
 
-fn fit_page(tab: &Tab, width: Option<f64>, height: Option<f64>, scale: Option<f64>) -> Result<Vec<f64>, String> {
-    let size = page_size(tab);
+fn silent<T>(r: &Result<T, String>) -> bool {
+    r.as_ref().is_err_and(|e| e == SILENT)
+}
+
+fn measure(tab: &Arc<Tab>) -> Result<Vec<f64>, String> {
+    text(tab, "JSON.stringify([innerWidth, innerHeight])").and_then(|s| serde_json::from_str(&s).map_err(|e| e.to_string()))
+}
+
+fn page_size(tab: &Arc<Tab>) -> Vec<f64> {
+    measure(tab).unwrap_or_else(|_| vec![0.0, 0.0])
+}
+
+fn fit_page(tab: &Arc<Tab>, width: Option<f64>, height: Option<f64>, scale: Option<f64>) -> Result<Vec<f64>, String> {
+    let size = measure(tab);
+    if silent(&size) {
+        return size;
+    }
+    let size = size.unwrap_or_else(|_| vec![0.0, 0.0]);
     let (Some(w), Some(h)) = (width.map(f64::round), height.map(f64::round)) else { return Ok(size) };
     let (cw, ch) = (size.first().copied().unwrap_or(0.0), size.get(1).copied().unwrap_or(0.0));
     if w < 200.0 || h < 200.0 || ((cw - w).abs() < 2.0 && (ch - h).abs() < 2.0) {
         return Ok(size);
     }
     {
-        let _sizing = SIZING.lock().unwrap_or_else(|e| e.into_inner());
+        let sizing = sizing(tab.get_target_id());
+        let _sizing = sizing.lock().unwrap_or_else(|e| e.into_inner());
         set_size(tab, w, h, scale, false)?;
     }
     Ok(page_size(tab))
 }
 
-static SIZING: Mutex<()> = Mutex::new(());
+fn sizing(target: &str) -> Arc<Mutex<()>> {
+    static EACH: std::sync::LazyLock<Mutex<std::collections::HashMap<String, Arc<Mutex<()>>>>> = std::sync::LazyLock::new(Default::default);
+    EACH.lock().unwrap_or_else(|e| e.into_inner()).entry(target.to_owned()).or_default().clone()
+}
 
-fn set_size(tab: &Tab, w: f64, h: f64, scale: Option<f64>, mobile: bool) -> Result<(), String> {
+fn set_size(tab: &Arc<Tab>, w: f64, h: f64, scale: Option<f64>, mobile: bool) -> Result<(), String> {
     if let Some(answer) = crate::pane_link::call(tab.get_target_id(), "Emulation.setDeviceMetricsOverride", serde_json::json!({
         "width": w as u32, "height": h as u32, "deviceScaleFactor": scale.unwrap_or(1.0).clamp(1.0, 2.0), "mobile": mobile,
     })) {
         return answer.map(|_| ());
     }
-    tab.call_method(Emulation::SetDeviceMetricsOverride {
+    within(tab, move |tab| tab.call_method(Emulation::SetDeviceMetricsOverride {
         width: w as u32,
         height: h as u32,
         device_scale_factor: scale.unwrap_or(1.0).clamp(1.0, 2.0),
@@ -215,10 +240,10 @@ fn set_size(tab: &Tab, w: f64, h: f64, scale: Option<f64>, mobile: bool) -> Resu
         device_posture: None,
     })
     .map(|_| ())
-    .map_err(|e| e.to_string())
+    .map_err(|e| e.to_string()))
 }
 
-fn act_as_phone(tab: &Tab) {
+fn act_as_phone(tab: &Arc<Tab>) {
     let agent = text(tab, "navigator.userAgent").unwrap_or_default();
     let version = agent.split("Chrome/").nth(1).and_then(|rest| rest.split('.').next()).unwrap_or("140");
     let target = tab.get_target_id();
@@ -237,7 +262,7 @@ const FIND: &str = r#"(() => {
   return window.find(wanted, false, BACK, true, false, true) ? "found" : "";
 })()"#;
 
-fn find_text(tab: &Tab, wanted: &str, back: bool, restart: bool) -> Result<bool, String> {
+fn find_text(tab: &Arc<Tab>, wanted: &str, back: bool, restart: bool) -> Result<bool, String> {
     let script = FIND.replace("BACK", &back.to_string()).replace("RESTART", &restart.to_string())
         .replace("TEXT", &serde_json::json!(wanted).to_string());
     text(tab, &script).map(|found| found == "found")
@@ -248,10 +273,9 @@ pub async fn pane_find(state: tauri::State<'_, PaneState>, target: String, text:
     blocking(state.inner(), move |state| tab(state, &target).and_then(|t| find_text(&t, &text, back, restart))).await
 }
 
-fn picture(tab: Arc<Tab>) -> Result<Vec<u8>, String> {
-    let (done, taken) = std::sync::mpsc::channel();
-    std::thread::spawn(move || done.send(tab.capture_screenshot(Page::CaptureScreenshotFormatOption::Jpeg, Some(70), None, true).map_err(|e| e.to_string())));
-    taken.recv_timeout(Duration::from_secs(3)).unwrap_or(Ok(Vec::new()))
+fn picture(tab: &Arc<Tab>) -> Result<Vec<u8>, String> {
+    let taken = within(tab, |tab| tab.capture_screenshot(Page::CaptureScreenshotFormatOption::Jpeg, Some(70), None, true).map_err(|e| e.to_string()));
+    if silent(&taken) { Ok(Vec::new()) } else { taken }
 }
 
 #[tauri::command]
@@ -273,20 +297,20 @@ pub async fn pane_snapshot(
                 Ok((hold(browser, &target)?, tabs))
             })?;
             let asking = crate::pane_link::asking(Some(t.get_target_id()));
-            let (size, img) = if image == Some(false) || asking {
-                (page_size(&t), Vec::new())
-            } else {
-                let size = fit_page(&t, width, height, scale)?;
-                (size, picture(t.tab.clone())?)
-            };
+            let plain = image == Some(false) || asking;
+            let size = if plain { measure(&t) } else { fit_page(&t, width, height, scale) };
+            let quiet = silent(&size);
+            let size = if plain || quiet { size.unwrap_or_default() } else { size? };
+            let img = if plain || quiet { Vec::new() } else { picture(&t)? };
+            let read = |expression| if quiet { Err(SILENT.into()) } else { text(&t, expression) };
             Ok(serde_json::json!({
                 "target": t.get_target_id(),
                 "tabs": tabs,
                 "url": t.get_url(),
-                "title": text(&t, "document.title").unwrap_or_default(),
+                "title": read("document.title").unwrap_or_default(),
                 "image": crate::bridge::base64_encode(&img),
                 "streaming": crate::pane_link::live(t.get_target_id()),
-                "failed": text(&t, "location.protocol").is_ok_and(|p| p == "chrome-error:"),
+                "failed": read("location.protocol").is_ok_and(|p| p == "chrome-error:"),
                 "width": size.first().copied().unwrap_or(0.0),
                 "height": size.get(1).copied().unwrap_or(0.0),
             }))
@@ -313,11 +337,12 @@ pub async fn pane_stream(
     }).await
 }
 
-fn stream(tab: &Tab, page: &str, width: f64, height: f64, scale: Option<f64>, phone: bool, frame: impl Fn(serde_json::Value) + Send + 'static) -> Result<(u64, Vec<f64>), String> {
+fn stream(tab: &Arc<Tab>, page: &str, width: f64, height: f64, scale: Option<f64>, phone: bool, frame: impl Fn(serde_json::Value) + Send + 'static) -> Result<(u64, Vec<f64>), String> {
     let target = tab.get_target_id();
     tab.bring_to_front().map_err(|e| e.to_string())?;
     let id = {
-        let _sizing = SIZING.lock().unwrap_or_else(|e| e.into_inner());
+        let sizing = sizing(target);
+        let _sizing = sizing.lock().unwrap_or_else(|e| e.into_inner());
         if !crate::pane_link::live(target) {
             tab.call_method(Emulation::ClearDeviceMetricsOverride(None)).map_err(|e| e.to_string())?;
         }
@@ -400,20 +425,21 @@ const CURSOR: &str = r#"(() => {
   return "default";
 })()"#;
 
-fn text(tab: &Tab, expression: &str) -> Result<String, String> {
+fn text(tab: &Arc<Tab>, expression: &str) -> Result<String, String> {
     if let Some(answer) = crate::pane_link::call(tab.get_target_id(), "Runtime.evaluate", serde_json::json!({"expression": expression, "returnByValue": true})) {
         return answer.map(|v| v["result"]["value"].as_str().unwrap_or_default().to_owned());
     }
-    tab.evaluate(expression, false)
+    let expression = expression.to_owned();
+    within(tab, move |tab| tab.evaluate(&expression, false)
         .map(|o| o.value.and_then(|v| v.as_str().map(String::from)).unwrap_or_default())
-        .map_err(|e| e.to_string())
+        .map_err(|e| e.to_string()))
 }
 
-fn select(tab: &Tab, at: Option<(f64, f64)>, chosen: Option<(u32, &str)>) -> Result<String, String> {
+fn select(tab: &Arc<Tab>, at: Option<(f64, f64)>, chosen: Option<(u32, &str)>) -> Result<String, String> {
     text(tab, &include_str!("pane_select.js").replacen("AT;", &format!("{};", serde_json::json!(at)), 1).replacen("CHOSEN;", &format!("{};", serde_json::json!(chosen)), 1))
 }
 
-fn choices(tab: &Tab, at: Option<(f64, f64)>) -> Option<serde_json::Value> {
+fn choices(tab: &Arc<Tab>, at: Option<(f64, f64)>) -> Option<serde_json::Value> {
     serde_json::from_str(&select(tab, at, None).ok()?).ok()
 }
 
@@ -481,7 +507,7 @@ pub struct Picked {
     image: String,
 }
 
-fn pick(tab: &Tab, x: f64, y: f64, full: bool) -> Result<Option<Picked>, String> {
+fn pick(tab: &Arc<Tab>, x: f64, y: f64, full: bool) -> Result<Option<Picked>, String> {
     let script = include_str!("pick.js").replace("AT_X", &x.to_string()).replace("AT_Y", &y.to_string()).replace("FULL", &full.to_string());
     let found = text(tab, &script)?;
     let Ok(mut picked) = serde_json::from_str::<Picked>(&found) else { return Ok(None) };
