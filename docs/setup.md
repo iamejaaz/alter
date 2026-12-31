@@ -4,7 +4,7 @@
 
 Download the [latest release](https://github.com/iamejaaz/alter/releases/latest) for your system. Choose a Mac disk image for Apple Silicon (`aarch64`) or Intel (`x64`, when available), a Windows x64 installer, or a Linux amd64 AppImage or Debian package. See [installation instructions](../README.md#install) for first launch. Downloaded copies do not need a Git checkout, Node, or Rust to open the app.
 
-Repositories, plugins and Undo need [Git](https://git-scm.com). Installing Codex needs [Node.js](https://nodejs.org) or Homebrew.
+Repositories, plugins and Undo need [Git](https://git-scm.com). Installing Codex needs [Node.js](https://nodejs.org) or Homebrew. The agent browser and connectors that start with `npx` need Node.js 18 or newer.
 
 ## Dictation
 

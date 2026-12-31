@@ -616,7 +616,7 @@ pub async fn agent_browser_open(app: tauri::AppHandle, embedded: Option<bool>) -
 
 #[tauri::command]
 pub fn agent_browser_status() -> serde_json::Value {
-    serde_json::json!({ "running": is_up(), "browser": browser_name() })
+    serde_json::json!({ "running": is_up(), "browser": browser_name(), "node": node_bin().is_some() })
 }
 
 #[tauri::command]

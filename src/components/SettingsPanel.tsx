@@ -17,6 +17,7 @@ import SkillsPage from "./SkillsPage";
 import SelectField from "./SelectField";
 import RoutinesPage from "./RoutinesPage";
 import ConnectorsPage from "./ConnectorsPage";
+import { NeedsNode, useNodeMissing } from "./NeedsNode";
 import MoveKeys from "./MoveKeys";
 import AgentEnv from "./AgentEnv";
 import { agentEnvs, EnvForm, envForm, envHolders, envProblem, hasOwnKey, ownAddress, savedEnv } from "../lib/agentEnv";
@@ -761,6 +762,7 @@ export default function SettingsPanel({ connectorProblems, apps, onPluginsChange
     }
   };
   const extension = useExtension();
+  const nodeMissing = useNodeMissing(tab === "general");
   useEffect(() => {
     void invoke<{ browser: string | null }>("agent_browser_status")
       .then((s) => setBrowserApp(s.browser))
@@ -1289,6 +1291,7 @@ export default function SettingsPanel({ connectorProblems, apps, onPluginsChange
                   desc={
                     <>
                       A {browserApp ?? "Chrome"} window Alter's agents can drive, with its own profile that stays signed in. It uses Playwright's Chromium, separate from your own browser. Sign in to a site there once, then ask a chat to work on it. Agents never type passwords.
+                      {nodeMissing && draft.agentBrowser !== false && <NeedsNode />}
                       {browserNote && <span className="mt-1 block text-[var(--danger)]">{browserNote}</span>}
                     </>
                   }

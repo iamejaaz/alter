@@ -7,6 +7,7 @@ import { confirmDialog } from "../lib/confirm";
 import Row, { action, cancelAction, field, segment, SettingsBack, SettingsHeading } from "./SettingsRow";
 import Switch from "./Switch";
 import MoveKeys from "./MoveKeys";
+import { NeedsNode, useNodeMissing } from "./NeedsNode";
 import ConnectorPlaces from "./ConnectorPlaces";
 import { ClaudeServer, codexCopy, scopeText } from "../lib/connectorScope";
 import { connectorForm, ConnectorForm, dropUnused, hasSystemValues, protectConnector, secretField, typedValues, valuesProblem } from "../lib/systemKeys";
@@ -210,6 +211,8 @@ export default function ConnectorsPage({ active, connectors, onChange, persist, 
     if (!dirty || await confirmDiscard("connector")) setEditing(null);
   };
   useEscapeHold(active && editing !== null, () => void leave());
+  const nodeMissing = useNodeMissing(active);
+  const needsNode = (c: { kind: Connector["kind"]; command?: string }) => nodeMissing && c.kind === "command" && c.command?.trim() === "npx";
   const [claude, setClaude] = useState<ClaudeServer[]>([]);
   useEffect(() => {
     if (!active) return;
@@ -322,7 +325,7 @@ export default function ConnectorsPage({ active, connectors, onChange, persist, 
           <>
             <Row
               title={<label htmlFor="connector-command">Command</label>}
-              desc="The program to run, like npx, uvx or a full path."
+              desc={<>The program to run, like npx, uvx or a full path.{needsNode(e) && <NeedsNode />}</>}
               control={<input id="connector-command" value={e.command ?? ""} onChange={(ev) => set({ command: ev.target.value })} placeholder="npx" className={`${field} font-mono`} />}
             />
             <Row title={<label htmlFor="connector-args">Arguments</label>} desc="Separated by spaces. Quote one that contains a space.">
@@ -383,7 +386,7 @@ export default function ConnectorsPage({ active, connectors, onChange, persist, 
       </p>
       <Row
         title="Browser"
-        desc="Built in. Drives the agent browser window, so chats can open sites you are signed in to."
+        desc={<>Built in. Drives the agent browser window, so chats can open sites you are signed in to.{nodeMissing && browserOn && <NeedsNode />}</>}
         control={<Switch title="Agent browser" on={browserOn} onChange={() => onBrowser(!browserOn)} />}
       />
       {others.map((c) => (
@@ -392,7 +395,8 @@ export default function ConnectorsPage({ active, connectors, onChange, persist, 
             <span className={`block truncate text-sm ${c.enabled ? "text-[var(--txt)]" : "text-[var(--txt-dim)]"}`}>{c.name}</span>
             <span className="mt-0.5 block truncate font-mono text-xs text-[var(--txt-dim)]" title={what(c)}>{what(c)}</span>
             {scopeText(c, projects) && <span className="mt-0.5 block truncate text-xs text-[var(--txt-dim)]">{scopeText(c, projects)}</span>}
-            {c.enabled && <Problem status={problems[connectorKey(c.name)]} />}
+            {c.enabled && !needsNode(c) && <Problem status={problems[connectorKey(c.name)]} />}
+            {c.enabled && needsNode(c) && <NeedsNode plain />}
           </button>
           <Switch title={c.name} on={c.enabled} onChange={() => onChange(connectors.map((x) => (x.id === c.id ? { ...x, enabled: !x.enabled } : x)))} />
         </div>
