@@ -24,7 +24,7 @@ function StepLine({ step, open, onToggle }: { step: Step; open: boolean; onToggl
   return (
     <>
       <button type="button" aria-expanded={open} onClick={onToggle} title={open ? "Hide output" : "Show output"}
-        className="group/step inline rounded text-left hover:text-[var(--txt)]">
+        className="group/step inline rounded text-left align-top hover:text-[var(--txt)]">
         {step.text}
         <span aria-hidden className={`ml-1 inline-block align-middle transition-transform ${open ? "rotate-90" : "opacity-60 group-hover/step:opacity-100"}`}><IconChevronRight /></span>
       </button>
@@ -88,7 +88,7 @@ function ToolSteps({ steps, live, view, start, end }: Props) {
         <div ref={box} onScroll={e => { const el = e.currentTarget; following.current = el.scrollHeight - el.scrollTop - el.clientHeight < 20; }}
           className={`ml-2 mt-1 overflow-y-auto overscroll-contain border-l border-[var(--bd)] pl-4 ${open.length ? "max-h-[60vh]" : "max-h-56"}`}>
           {first > 0 && <button className="mb-2 hover:underline" onClick={showEarlier}>Show earlier steps</button>}
-          {!count ? <div className="space-y-2 whitespace-pre-wrap break-words [overflow-wrap:anywhere]">{steps.map((step, i) => <p key={i}>{step.output}</p>)}</div> : <ol className="list-inside list-decimal space-y-1 marker:text-[var(--txt-faint)]">
+          {!count ? <div className="space-y-2 whitespace-pre-wrap break-words [overflow-wrap:anywhere]">{steps.map((step, i) => <p key={i}>{step.output}</p>)}</div> : <ol className="list-outside list-decimal space-y-1 pl-6 marker:text-[var(--txt-faint)]">
             {steps.slice(first).map((step, i) => {
               const at = first + i;
               return (
