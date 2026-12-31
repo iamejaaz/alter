@@ -193,8 +193,8 @@ fn run(
             }
             drop(question);
             (frame.lock().unwrap_or_else(|e| e.into_inner()))(Value::Null);
-        } else if message["method"] == "Inspector.targetCrashed" {
-            (frame.lock().unwrap_or_else(|e| e.into_inner()))(json!({"crashed": true}));
+        } else if message["method"] == "Inspector.targetCrashed" || message["method"] == "Inspector.targetReloadedAfterCrash" {
+            (frame.lock().unwrap_or_else(|e| e.into_inner()))(json!({"crashed": message["method"] == "Inspector.targetCrashed"}));
         } else if message["method"] == "Page.fileChooserOpened" {
             let asked = &message["params"];
             (frame.lock().unwrap_or_else(|e| e.into_inner()))(json!({"files": asked["backendNodeId"], "many": asked["mode"] == "selectMultiple"}));

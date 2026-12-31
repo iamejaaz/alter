@@ -58,6 +58,7 @@ const Frame = ({ box, page: [width, height] }: { box: { name: string; x: number;
   );
 };
 
+const CRASHED = "This page stopped working. Reload it to go on.";
 const PHONE = { width: 390, height: 844 };
 
 const originOf = (url: string) => {
@@ -110,6 +111,7 @@ export default function BrowserPane({ onClose, onAttach, first, agentUsed }: { o
     return () => window.clearTimeout(timer);
   }, [download]);
   const [actError, setActError] = useState<{ message: string; address?: string; load?: object; page?: string } | null>(null);
+  const clearCrash = () => setActError(error => error?.message === CRASHED ? null : error);
   const addressRef = useRef<HTMLInputElement>(null);
   const closedTab = useRef("");
   const [address, setAddress] = useState("");
@@ -249,7 +251,7 @@ export default function BrowserPane({ onClose, onAttach, first, agentUsed }: { o
       if (document.hidden) return;
       setPhoneWidth(Math.min(PHONE.width, view.clientWidth, Math.floor(view.clientHeight * PHONE.width / PHONE.height)));
       const page = phone ? PHONE : { width: view.clientWidth, height: view.clientHeight };
-      const frames = new Channel<string | PageQuestion | Download | FilesAsked | { crashed: true } | null>();
+      const frames = new Channel<string | PageQuestion | Download | FilesAsked | { crashed: boolean } | null>();
       frames.onmessage = frame => {
         if (closed || !imgRef.current) return;
         if (frame && typeof frame === "object" && "download" in frame) {
@@ -257,7 +259,11 @@ export default function BrowserPane({ onClose, onAttach, first, agentUsed }: { o
           return setDownload(frame);
         }
         if (frame && typeof frame === "object" && "files" in frame) return void chooseFiles(target, frame);
-        if (frame && typeof frame === "object" && "crashed" in frame) return setActError({ message: "This page stopped working. Reload it to go on." });
+        if (frame && typeof frame === "object" && "crashed" in frame) {
+          if (frame.crashed) return setActError({ message: CRASHED });
+          clearCrash();
+          return restream.current?.();
+        }
         if (typeof frame !== "string") {
           setQuestion(frame);
           if (!frame) restream.current?.();
@@ -286,6 +292,7 @@ export default function BrowserPane({ onClose, onAttach, first, agentUsed }: { o
     resized.observe(view);
     const shown = () => {
       if (!document.hidden) return start();
+      clearCrash();
       setQuestion(null);
       setDownload(null);
       streaming.current = "";
