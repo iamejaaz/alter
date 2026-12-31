@@ -270,7 +270,7 @@ fn edit_target(root: &std::path::Path, path: &str) -> Option<String> {
     let target = if rest.as_os_str().is_empty() { real } else { real.join(rest) };
     let inside = target.strip_prefix(root).ok()?;
     let names = |path: &std::path::Path| path.components().map(|part| part.as_os_str().to_string_lossy().to_lowercase()).collect::<Vec<_>>();
-    let guarded = |name: &str| matches!(name, ".git" | ".claude" | ".codex" | ".vscode" | ".idea" | ".husky" | ".mcp.json" | ".claude.json" | ".envrc" | ".gitmodules");
+    let guarded = |name: &str| matches!(name, ".git" | ".claude" | ".codex" | ".vscode" | ".idea" | ".husky" | ".mcp.json" | ".claude.json" | ".envrc" | ".gitmodules" | ".github" | ".gitlab-ci.yml" | ".circleci");
     let folder = names(root);
     if folder.iter().enumerate().any(|(i, name)| guarded(name) && folder.get(i + 1).is_none_or(|next| next != "worktrees")) {
         return None;
@@ -313,7 +313,7 @@ fn accepted_edits_stay_inside_the_folder() {
     assert_eq!(target("src/a.txt"), Some(root.join("src/a.txt").to_string_lossy().into_owned()));
     assert!(target(root.join("new/deep/b.txt").to_str().unwrap()).is_some());
     for path in ["../project-two/x", "out/x", "dangling", "inner/hooks/pre-commit", ".git/hooks/pre-commit", ".claude/settings.json",
-        ".VSCode/tasks.json", ".mcp.json", "src/../../x", "/etc/hosts"] {
+        ".VSCode/tasks.json", ".mcp.json", ".github/workflows/check.yml", ".gitlab-ci.yml", ".circleci/config.yml", "src/../../x", "/etc/hosts"] {
         assert!(target(path).is_none(), "{path}");
     }
     assert!(target(base.join("project-two/x").to_str().unwrap()).is_none());
