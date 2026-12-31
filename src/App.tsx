@@ -1720,17 +1720,18 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
         if (preview) setPreview(null);
         else if (showPalette) setShowPalette(false);
         else if (view === "settings") closeSettings();
-        else if (artifact || runsRoutineId) {
+        else if (artifact || runsRoutineId || (browserPane && view === "chat")) {
           const at = document.activeElement;
+          const back = artifact || runsRoutineId ? panelToggle.current ?? browserToggle.current : browserToggle.current;
           if (artifact) setArtifact(null);
-          else setRunsRoutineId(null);
+          else if (runsRoutineId) setRunsRoutineId(null);
+          else {
+            paneDismissed.current = true;
+            setBrowserPane(false);
+          }
           requestAnimationFrame(() => {
-            if (at !== document.body && document.activeElement === document.body) (panelToggle.current ?? browserToggle.current)?.focus();
+            if (at !== document.body && document.activeElement === document.body) back?.focus();
           });
-        }
-        else if (browserPane && view === "chat") {
-          paneDismissed.current = true;
-          setBrowserPane(false);
         }
         else setView("chat");
       }
