@@ -63,7 +63,7 @@ export function useCheckpoints(chat: string | null) {
       if (started?.why === "slow") {
         if (asked) return fail("Reading this folder took too long");
         set(folder, false);
-        return { note: "Undo is now off for this folder because reading it takes too long. You can switch it on again in the chat title menu." };
+        return { note: "Undo is now off for this folder because reading it takes too long. You can switch it on again in the folder menu of the message box." };
       }
       if (started?.why && asked) return fail(started.why === "ignored" ? "Git ignores this folder" : "This folder does not use Git");
       return {};

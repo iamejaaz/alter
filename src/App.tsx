@@ -2985,7 +2985,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
           updateConversation(convId, c => ({ ...c, checkpoint, messages: marked(c) }));
         }
       } else if (started.stop && !woken) {
-        const reason = `${started.note} Turn off Undo file changes in the chat title menu to continue without it.`;
+        const reason = `${started.note} Turn off undo in the folder menu of the message box to continue without it.`;
         setConvError(convId, reason);
         if (destination?.fork) updateConversation(convId, c => ({ ...c, fork: destination.fork }));
         markFailed(convId, reason);
