@@ -105,7 +105,7 @@ for (const agent of ["codex", "claude"]) {
       { ...user("migration private"), hidden: true, summary: "private summary" },
       { ...assistant("migration private"), peerPrompt: true },
       { ...user("migration private"), peer: { dir: "in" } },
-      { ...user("migration private"), failed: "offline" },
+      { ...user("migration on staging"), failed: "offline" },
       { ...user("Run the checks."), attachments: [{text: "private attachment"}] },
       { role: "tool", content: "test", toolResults: [{ name: "run_command", output: "🔍".repeat(5000) + "42 passed" }] },
       assistant("Final report"),

@@ -62,7 +62,8 @@ const assert = require("node:assert/strict");
     const preview = await dialog.textContent();
     for (const item of ["fresh session", "earlier.txt", "next.txt", "27% used", "46% used", "Shipped the export button"])
       assert.ok(preview.includes(item), preview);
-    assert.doesNotMatch(preview, /99% used|hidden marker|failed marker|DO NOT FORWARD/);
+    assert.doesNotMatch(preview, /99% used|hidden marker|DO NOT FORWARD/);
+    assert.match(preview, /no complete answer\.\]\s*failed marker/);
     assert.equal(await selected(), "conn-cc");
     await button("Cancel").click();
     assert.equal(await selected(), "conn-cc");
