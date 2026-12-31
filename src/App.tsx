@@ -5653,7 +5653,10 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     else if (id === "settings") openSettings();
     else if (id === "next" || id === "previous") openListed(id === "next" ? 1 : -1);
     else if (id === "jump") openListed(1, digit);
-    else if (id === "terminal") openTerminal();
+    else if (id === "terminal") {
+      if (document.activeElement?.matches(".xterm-helper-textarea")) composerRef.current?.focus();
+      else openTerminal();
+    }
     else if (id === "browser") openBrowserPane();
     else if (id === "model") document.querySelector<HTMLElement>('button[title="Model and reasoning"]')?.click();
     else if (id === "aside") {
