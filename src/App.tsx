@@ -44,6 +44,7 @@ import { CopyIconButton, messageAction } from "./components/CopyButton";
 import { isDrawn } from "./lib/drawing";
 import { loadColours } from "./components/Markdown";
 import LiveAnswer from "./components/LiveAnswer";
+import LiveTime from "./components/LiveTime";
 import { closeLive, forgetLive, liveAnswer, subscribe as onLiveText, withAnswer, writeLive } from "./lib/liveText";
 import ImportChats from "./components/ImportChats";
 import LinkPreview from "./components/LinkPreview";
@@ -4704,8 +4705,6 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
   const liveJob = activeId ? jobs[activeId] : undefined;
   const liveAsk = activeId ? asks[activeId]?.[0] : undefined;
   const liveStatus = liveAsk ? (liveAsk.questions ? "Waiting for your answer" : "Waiting for approval") : liveJob?.step || "Thinking";
-  const liveSeconds = Math.max(0, Math.floor((now - (liveJob?.since ?? now)) / 1000));
-  const liveTime = liveSeconds < 60 ? `${liveSeconds}s` : `${Math.floor(liveSeconds / 60)}m ${String(liveSeconds % 60).padStart(2, "0")}s`;
   const failedLine = (m: Message, i: number, place: string) => (
     <p className={`flex items-start gap-2 text-[var(--danger)] ${place}`}>
       <span className="min-w-0 [overflow-wrap:anywhere]">Failed · {m.failed}</span>
@@ -4842,7 +4841,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     if (!activeStreaming) return;
     const tick = () => { if (!document.hidden) setNow(Date.now()); };
     tick();
-    const timer = window.setInterval(tick, 1000);
+    const timer = window.setInterval(tick, 60_000);
     document.addEventListener("visibilitychange", tick);
     return () => {
       window.clearInterval(timer);
@@ -6411,7 +6410,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
               const quiet = !liveAsk && !runningTasks && now - (lastProgress.current.get(active.id) ?? liveJob?.since ?? now) >= 15 * 60000;
               return (
                 <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5 py-1.5 text-[0.8125rem] text-[var(--txt-dim)]">
-                  <span aria-hidden="true" className="live-dots shrink-0"><i /><i /><i /></span>
+                  <span aria-hidden="true" className={`live-dots shrink-0 ${liveAsk ? "[&_i]:animate-none" : ""}`}><i /><i /><i /></span>
                   <div className="min-w-0">
                     {quiet && active.activeRun && isLocalAgentUrl(settings.baseUrl) ? (
                       <RunCheck key={active.activeRun.id} convId={active.id} runId={active.activeRun.id} phase={liveStatus} />
@@ -6419,7 +6418,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
                       <div role="status" aria-live="polite">Compacting context <span className="text-[var(--txt-faint)]">· This can take a few minutes</span></div>
                     ) : <div role={liveAsk ? undefined : "status"} aria-live={liveAsk ? undefined : "polite"} className="truncate" title={liveStatus}>{liveStatus}</div>}
                   </div>
-                  <span aria-hidden="true" className="shrink-0 tabular-nums">{liveJob?.steps ? `${liveJob.steps} ${liveJob.steps === 1 ? "step" : "steps"} · ` : ""}{liveTime}</span>
+                  <span aria-hidden="true" className="shrink-0 tabular-nums">{liveJob?.steps ? `${liveJob.steps} ${liveJob.steps === 1 ? "step" : "steps"} · ` : ""}<LiveTime since={liveJob?.since} /></span>
                   {compactSplit && queueButton}
                 </div>
               );
