@@ -233,7 +233,7 @@ function Permission({ ask, folder, first, onAnswer }: { ask: ToolAsk; folder?: s
   const plan = ask.tool === "ExitPlanMode";
   const [allLines, setAllLines] = useState(false);
   const long = (ask.tool === "Write" || ask.engine === "codex") && !!diff && diff.length > 400;
-  const [changes, setChanges] = useState<string>();
+  const [changes, setChanges] = useDraft<string | undefined>(ask, "changes", undefined);
   const detail = useRef<HTMLPreElement>(null);
   const [cut, setCut] = useState(false);
   const [allDetail, setAllDetail] = useState(false);
@@ -333,12 +333,20 @@ function Permission({ ask, folder, first, onAnswer }: { ask: ToolAsk; folder?: s
 
 const SKIPPED = "Skipped. Use your best judgment and say what you assumed.";
 
+const drafts = new WeakMap<ToolAsk, Record<string, unknown>>();
+
+function useDraft<T>(ask: ToolAsk, name: string, first: T) {
+  const [value, set] = useState<T>(() => (drafts.get(ask)?.[name] as T | undefined) ?? first);
+  useEffect(() => { drafts.set(ask, { ...drafts.get(ask), [name]: value }); }, [ask, name, value]);
+  return [value, set] as const;
+}
+
 function Questions({ ask, onAnswer }: { ask: ToolAsk; onAnswer: (a: Answer) => void }) {
   const qs = ask.questions ?? [];
   const moved = useRef(false);
-  const [at, setAt] = useState(0);
-  const [picked, setPicked] = useState<Record<string, string[]>>({});
-  const [other, setOther] = useState<Record<string, string>>({});
+  const [at, setAt] = useDraft(ask, "at", 0);
+  const [picked, setPicked] = useDraft<Record<string, string[]>>(ask, "picked", {});
+  const [other, setOther] = useDraft<Record<string, string>>(ask, "other", {});
   const q = qs[at];
   const last = at === qs.length - 1;
   const value = (key: string, p = picked, o = other) => [...(p[key] ?? []), ...(o[key]?.trim() ? [o[key].trim()] : [])].join(", ");
