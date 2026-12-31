@@ -209,7 +209,7 @@ export default function CommandPalette({ commands, onClose, onRun, onAll, chatsO
                         {c.dot && <span className="absolute -right-1 -top-1 h-2 w-2 rounded-full bg-[var(--txt)]" />}
                       </span>
                     )}
-                    <span className="min-w-0 flex-1 truncate">{c.label}{(c.at || c.detail) && <span className={i === idx ? "text-[var(--selected-dim)]" : "text-[var(--txt-dim)]"}> · {[c.at && new Date(c.at).toLocaleString([], { dateStyle: "short", timeStyle: "short" }), c.detail].filter(Boolean).join(" · ")}</span>}</span>
+                    <span dir="auto" className="min-w-0 flex-1 truncate">{c.label}{(c.at || c.detail) && <span className={i === idx ? "text-[var(--selected-dim)]" : "text-[var(--txt-dim)]"}> · {[c.at && new Date(c.at).toLocaleString([], { dateStyle: "short", timeStyle: "short" }), c.detail].filter(Boolean).join(" · ")}</span>}</span>
                     {c.hint && <span className={`${c.section === "Messages" ? "max-w-[65%]" : "max-w-[45%]"} shrink-0 truncate text-[0.8125rem] ${i === idx ? "text-[var(--selected-dim)]" : "text-[var(--txt-faint)]"}`}>{c.hint}</span>}
                   </button>
                 </div>

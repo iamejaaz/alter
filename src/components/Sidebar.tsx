@@ -76,7 +76,7 @@ function GroupHeader({
             {folded ? <IconFolder /> : <IconFolderOpen />}
           </span>
         )}
-        <span className="truncate">{label}</span>
+        <span dir="auto" className="truncate">{label}</span>
         {folded && needsInput ? <span className="shrink-0 text-xs font-medium text-[var(--txt)]">Needs input</span> : folded && running ? <span className="ml-1 h-1.5 w-1.5 shrink-0 rounded-full bg-indigo-500" role="img" aria-label="Running" />
           : folded && unread > 0 && <span className="shrink-0 text-xs font-medium tabular-nums text-[var(--txt)]" title={`${unread} new ${unread === 1 ? "reply" : "replies"}`}>{unread} new</span>}
         <span className={`shrink-0 transition-transform [&_svg]:h-3 [&_svg]:w-3 ${folded ? "" : "rotate-90 opacity-0 group-hover:opacity-100 group-focus-within:opacity-100"}`} aria-hidden>
@@ -525,7 +525,7 @@ export default function Sidebar({
             />
           )}
           <span className="min-w-0 flex-1">
-            <span title={c.title} className={`block truncate leading-snug ${selection.has(c.id) ? "font-medium" : ""} ${c.unread && c.id !== activeId ? "text-[var(--txt)]" : ""}`}>
+            <span dir="auto" title={c.title} className={`block truncate leading-snug ${selection.has(c.id) ? "font-medium" : ""} ${c.unread && c.id !== activeId ? "text-[var(--txt)]" : ""}`}>
               {selection.has(c.id) && <span role="img" aria-label="Selected" className="mr-1.5 inline-block align-[-0.125em] [&_svg]:h-3.5 [&_svg]:w-3.5"><IconCheck /></span>}
               {c.pinned && !pinned.includes(c) && <span className="mr-1.5 text-[var(--txt-faint)]">★</span>}
               {c.title}
@@ -641,7 +641,7 @@ export default function Sidebar({
                     }}
                     className={`${menuItem} ${!bulk && (sidebarProject(c, projects)?.id ?? null) === p.id ? "text-[var(--txt)]" : "text-[var(--txt-dim)]"}`}
                   >
-                    <span className="truncate" title={p.name}>{p.name}</span>
+                    <span dir="auto" className="truncate" title={p.name}>{p.name}</span>
                     {!bulk && (sidebarProject(c, projects)?.id ?? null) === p.id && <span className="shrink-0 text-[var(--txt-faint)]"><IconCheck /></span>}
                   </button>
                 ))}
@@ -778,7 +778,7 @@ export default function Sidebar({
                     {/* A dot means running, nothing else — a permanent one would read
                         as "this is going" on a routine that is merely scheduled. */}
                     {running && <span className="mr-2 h-1.5 w-1.5 shrink-0 rounded-full bg-[var(--txt-dim)] animate-pulse" />}
-                    <span className={`flex-1 truncate ${routine.enabled ? "" : faint}`}>{labels.get(routine.id) ?? routine.name}</span>
+                    <span dir="auto" className={`flex-1 truncate ${routine.enabled ? "" : faint}`}>{labels.get(routine.id) ?? routine.name}</span>
                     {waiting ? <span className="ml-1.5 shrink-0 text-xs font-medium text-[var(--txt)]">Needs input</span> : runs.length > 0 && (
                       <span className={`ml-1.5 flex shrink-0 items-center gap-1.5 text-xs ${faint}`}>
                         {runs.some((c) => c.unread && c.id !== activeId) && <span className="h-1.5 w-1.5 rounded-full bg-[var(--txt)]" title="New result" />}

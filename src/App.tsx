@@ -5909,7 +5909,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
           data-tauri-drag-region
           className={`flex items-center gap-2 h-[var(--header-height)] border-b border-[var(--bd-soft)] pr-3 shrink-0 ${hideSidebar ? "pl-10" : "pl-2"}`}
         >
-          <span data-tauri-drag-region title={active?.title} className="truncate px-2 text-[length:var(--type-ui)] font-medium text-[var(--txt)]">{active?.title || "New chat"}</span>
+          <span dir="auto" data-tauri-drag-region title={active?.title} className="truncate px-2 text-[length:var(--type-ui)] font-medium text-[var(--txt)]">{active?.title || "New chat"}</span>
           <div className="flex-1" />
           {settings.agentBrowser !== false && (
             <button
