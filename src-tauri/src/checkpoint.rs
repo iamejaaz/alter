@@ -29,6 +29,7 @@ const IGNORED: &str = "ignored";
 const SLOW: &str = "slow";
 const GONE: &str = "This undo point is no longer available.";
 const CHANGED: &str = "it changed again";
+const ELSEWHERE: &str = "it is in another folder";
 const SHARED: &str = "another chat was working here at the same time";
 const BUSY: &str = "Another chat is working in this folder. Wait for it to finish, then undo.";
 const RUNNING: &str = "This chat is still working. Wait for it to finish, then undo.";
@@ -115,6 +116,7 @@ pub struct Started {
 pub struct Plan {
     files: Vec<String>,
     left: Vec<String>,
+    elsewhere: Vec<String>,
     busy: bool,
 }
 
@@ -677,6 +679,11 @@ fn parts(points: &[Point], others: &[Point]) -> Vec<Part> {
     parts
 }
 
+fn elsewhere(points: &[Point]) -> Vec<String> {
+    let there = points.iter().filter(|p| p.root != points[0].root);
+    there.flat_map(|p| p.files.iter().map(|f| joined(&p.root.file_name().unwrap_or_default().to_string_lossy(), &p.shown(&f.path)))).collect::<BTreeSet<_>>().into_iter().collect()
+}
+
 fn since(points: Vec<Point>, from: &[String]) -> Result<Vec<Point>, String> {
     if from.is_empty() || from.iter().any(|turn| !points.iter().any(|p| p.turn == *turn && p.until.is_some())) {
         return Err(GONE.into());
@@ -799,6 +806,9 @@ fn restore(base: &Path, chat: &str, sources: Vec<Point>, file: Option<&str>) -> 
         }
     };
     let mut done = Restored { left: parts.iter_mut().flat_map(|p| std::mem::take(&mut p.left)).collect(), ..Restored::default() };
+    if file.is_none() {
+        done.left.extend(elsewhere(&sources).into_iter().map(|path| (path, ELSEWHERE.into())));
+    }
     parts.retain(|p| !p.wanted.is_empty());
     if parts.is_empty() {
         return Ok(done);
@@ -1013,6 +1023,7 @@ pub async fn checkpoint_plan(chat: String, from: Vec<String>) -> Result<Plan, St
         Ok(Plan {
             files: parts.iter().flat_map(|p| p.wanted.iter().map(|f| joined(&p.name, &f.path))).collect(),
             left: parts.iter().flat_map(|p| p.left.iter().map(|f| f.0.clone())).collect(),
+            elsewhere: elsewhere(&list),
             busy: list.iter().any(|p| busy(p, &others)),
         })
     })

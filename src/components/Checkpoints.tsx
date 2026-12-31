@@ -18,7 +18,7 @@ type Turn = {
   lost?: string[];
 };
 type Restored = { files: string[]; left: [string, string][] };
-export type PutBackPlan = { from: string[]; files: string[]; left: string[]; busy: boolean };
+export type PutBackPlan = { from: string[]; files: string[]; left: string[]; elsewhere?: string[]; busy: boolean };
 
 const storageKey = "alter.undoFolders";
 const fileCount = (count: number) => `${count} ${count === 1 ? "file" : "files"}`;
@@ -129,6 +129,7 @@ export function PutBack({ plan, on, onChange }: { plan: PutBackPlan; on: boolean
         {plan.files.length > 100 && <li>and {plan.files.length - 100} more</li>}
       </ul>}
       {on && plan.left.length > 0 && <p className="mt-1 pl-6">{plan.left.length === 1 ? "1 file stays as it is, because you or another chat changed it too." : `${plan.left.length} files stay as they are, because you or another chat changed them too.`}</p>}
+      {on && !!plan.elsewhere?.length && <p className="mt-1 pl-6 [overflow-wrap:anywhere]">{plan.elsewhere.length === 1 ? "1 file in another folder stays as it is: " : `${plan.elsewhere.length} files in another folder stay as they are: `}{plan.elsewhere.slice(0, 5).join(", ")}{plan.elsewhere.length > 5 && " and more"}.</p>}
     </div>
   );
 }
