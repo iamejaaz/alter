@@ -25,6 +25,7 @@ const assert = require("node:assert/strict");
       { type: "result", result: "You've hit your 5-hour limit · resets 8:10pm (Asia/Calcutta)" }]],
     remove: [[init, lost]],
     now: [[init, lost], done, [init, { type: "result", result: "Queued task complete." }]],
+    closing: [[init, lost], done, [init, { type: "result", result: "Queued task complete." }]],
     paused: [[init, { type: "result", result: "First." }], [init, lost], done],
     watch: [[init, lost], done, [init, { type: "result", result: "Checks fixed." }]],
     server: [[init, { ...lost, result: "API Error: 500 Internal server error" }]],
@@ -50,7 +51,7 @@ const assert = require("node:assert/strict");
           if (!window.calls.length) localStorage.setItem("alter.scheduled", "[]");
           window.__HARNESS_REPLAY__ = ${JSON.stringify(replay)};
           window.__HARNESS_REPLAY__.claude_code.splice(0, window.calls.length);
-          if (${["queue", "now", "paused"].includes(scenario)} && !window.calls.length) window.__HARNESS_REPLAY__.claude_code[0][1][0] = new Promise(resolve => window.release = resolve);
+          if (${["queue", "now", "paused", "closing"].includes(scenario)} && !window.calls.length) window.__HARNESS_REPLAY__.claude_code[0][1][0] = new Promise(resolve => window.release = resolve);
           if (${scenario === "watch"}) {
             window.events = [];
             window.__HARNESS_CHATS__[1].prs = ["sample/app#17"];
@@ -58,9 +59,12 @@ const assert = require("node:assert/strict");
             const timer = window.setTimeout;
             window.setTimeout = (fn, ms, ...args) => timer(fn, ms === 45000 ? 150 : ms, ...args);
           }
+          if (${scenario === "closing"}) window.__HARNESS_CHATS__[1].folder = window.__HARNESS_CHATS__[0].folder ?? "/Users/you/demo";
           if (sessionStorage.savedChat) window.__HARNESS_CHATS__[1] = JSON.parse(sessionStorage.savedChat);
           const CHATS =`).replace("log.push(cmd);", `
           log.push(cmd);
+          if (cmd === "checkpoint_start" && ${scenario === "closing"}) return { id: "cp" + Math.random(), folder: args.folder };
+          if (cmd === "checkpoint_finish" && ${scenario === "closing"} && !window.turnClosed) await new Promise(resolve => window.close = () => { window.turnClosed = true; resolve(); });
           if (cmd === "claude_reachable") { window.checks++; return window.online; }
           if (cmd === "pr_meta" && window.events) return args.refs.map(key => ({ key, number: 17, repo: "sample/app", branch: "test", headSha: "same",
             state: "OPEN", ci: "passing", ciPassed: 1, ciTotal: 1, additions: 1, deletions: 1, threads: 0, events: window.events }));
@@ -91,12 +95,20 @@ const assert = require("node:assert/strict");
       const card = page.getByText(/Alter will continue when it is back/);
       await page.waitForFunction(() => window.__HARNESS_LOG__.includes("claude_models"));
       await send("Research this.");
-      if (["queue", "now", "paused"].includes(scenario)) {
+      if (["queue", "now", "paused", "closing"].includes(scenario)) {
         await box.fill("Next task.");
         await page.getByRole("button", { name: "Send while running" }).click();
         await page.getByLabel("Remove queued message").waitFor();
         if (scenario === "paused") await page.getByRole("button", { name: "Stop generating" }).click();
         await page.evaluate(() => window.release());
+      }
+      if (scenario === "closing") {
+        await card.waitFor();
+        await page.evaluate(() => { for (let i = 0; i < 3; i++) window.tick({ event: "alter://tick" }); });
+        await page.waitForTimeout(300);
+        assert.ok(await page.evaluate(() => typeof window.close === "function" && !window.turnClosed), "the turn was already closed");
+        assert.equal((await plans()).length, 1, "cancelled while the turn was closing");
+        await page.evaluate(() => window.close());
       }
       await settled(1);
       if (scenario === "paused") {
@@ -149,7 +161,7 @@ const assert = require("node:assert/strict");
           assert.ok(await page.evaluate(() => window.checks) >= 2);
           assert.equal((await calls()).length, before, "sent while Claude could not be reached");
           await later(61000, true);
-          await settled(scenario === "queue" || scenario === "watch" ? 3 : before + 1);
+          await settled(["queue", "watch", "closing"].includes(scenario) ? 3 : before + 1);
           await later(1000, true);
         }
         if (scenario === "watch") assert.deepEqual((await saved()).messages.filter(m => m.role === "assistant").slice(-2).map(m => m.content), ["Research complete.", "Checks fixed."]);
@@ -180,7 +192,7 @@ const assert = require("node:assert/strict");
           }
           assert.equal((await calls()).length, 4);
         }
-        if (["back", "reload", "queue", "progress"].includes(scenario)) {
+        if (["back", "reload", "queue", "closing", "progress"].includes(scenario)) {
           const chat = await saved();
           assert.deepEqual(await plans(), []);
           assert.ok(!chat.queueHeld && !chat.queue?.length);
@@ -188,7 +200,7 @@ const assert = require("node:assert/strict");
           assert.ok((await calls())[1].prompt.includes("Continue from where you stopped."));
           assert.equal(chat.messages.filter(m => m.content === "Research this.").length, 1);
           await page.getByText("Continued after the connection came back").first().waitFor();
-          assert.equal(chat.messages.at(-1).content, scenario === "queue" ? "Queued task complete." : "Research complete.");
+          assert.equal(chat.messages.at(-1).content, ["queue", "closing"].includes(scenario) ? "Queued task complete." : "Research complete.");
         }
       }
       assert.deepEqual(errors, []);

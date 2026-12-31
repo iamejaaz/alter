@@ -2023,6 +2023,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     if (!inView(cid) && !chat?.muted) void notify(chat?.title || "Alter", `Auto-fix cannot check ${key}. ${problem}`, cid);
   });
   const watchedChats = new Set(prMonitor.owners.values());
+  const resuming = useRef<Set<string>>(new Set());
   const watchedRef = useRef(watchedChats);
   watchedRef.current = watchedChats;
 
@@ -3999,6 +4000,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     }
     const ready = conversations.find((c) => {
       if ((c.queueHeld && c.queue?.[0].text !== "/goal clear") || recovering.includes(c.id) || !c.queue?.length || streamingIds.includes(c.id) || abortsRef.current[c.id]) return false;
+      if (c.queue[0].text !== "/goal clear" && (resuming.current.has(c.id) || scheduled.some(x => x.convId === c.id && x.resume?.lost))) return false;
       const pr = c.queue[0].autoFixPr;
       if (pr && !prMonitor.metas.some(p => p.key === pr && p.state === "OPEN")) return false;
       if (c.connectionId && !settings.connections?.some((conn) => conn.id === c.connectionId)) return false;
@@ -4008,7 +4010,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     const [next, ...rest] = ready.queue;
     updateConversation(ready.id, (c) => ({ ...c, queue: rest.length ? rest : undefined }));
     void send({ ...next, mode: next.from === "panel" ? "ask" : next.mode, title: ready.bridge ? ready.title : undefined, targetConvId: ready.id });
-  }, [streamingIds, conversations, settings, recovering, prMonitor.watch, prMonitor.metas]);
+  }, [streamingIds, conversations, settings, recovering, scheduled, prMonitor.watch, prMonitor.metas]);
 
   useEffect(() => {
     let cancelled = false;
@@ -4112,7 +4114,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     const pending = codex ? [] : info.pendingIds ?? [];
     return (!info.provider || info.provider === (codex ? "codex" : "claude")) &&
       profile === (connection.alterProfile || false) && !conv.peer && !conv.bridge &&
-      (!conv.queue?.length || (info.lost ? !!conv.queueHeld : conv.queueHeld === "limit")) &&
+      (!conv.queue?.length || !!info.lost || conv.queueHeld === "limit") &&
       (conv.followUps?.length ?? 0) === pending.length && !conv.followUps?.some((m, i) => m.id !== pending[i]) &&
       conv.folder === info.folder && conv.projectId === info.projectId &&
       conv.connectionId === info.connection && selected.activeConnectionId === info.connection &&
@@ -4130,7 +4132,6 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     }
     setScheduled(prev => prev.filter(x => x.id !== item.id));
   };
-  const resuming = useRef<Set<string>>(new Set());
   const sendResume = async (item: Scheduled, opts: Parameters<typeof send>[0]) => {
     if (!item.resume?.lost) return send(opts);
     resuming.current.add(item.convId);
@@ -4148,6 +4149,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
   }, [conversations, scheduled, streamingIds, recovering]);
   const sendScheduledNow = (item: Scheduled) => {
     if (heldForConnection(item)) return;
+    if (item.resume && streamingIds.includes(item.convId)) return editScheduled(item, { at: Date.now() });
     firedRef.current.add(item.id);
     setScheduled((prev) => prev.filter((x) => x.id !== item.id));
     if (!validResume(item) || (item.resume && Date.now() - item.at > 86400000)) {
@@ -4188,7 +4190,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     if (reset) updateConversation(reset.id, c => ({ ...c, queueHeld: undefined }));
     const picked: Scheduled[] = [];
     const turnedOff = (x: Scheduled) => !!x.resume && !x.resume.lost && !mayResume(settings.resumeAfterLimit, !!x.resume.weekly);
-    const stale = scheduled.filter(x => x.resume && !storage.unreadChats().has(x.convId) && (turnedOff(x) || !validResume(x) || now - x.at > 24 * 60 * 60 * 1000));
+    const stale = scheduled.filter(x => x.resume && !streamingIds.includes(x.convId) && !storage.unreadChats().has(x.convId) && (turnedOff(x) || !validResume(x) || now - x.at > 24 * 60 * 60 * 1000));
     for (const item of stale) setConvInfo(item.convId, turnedOff(item) ? "Automatic retry cancelled because it is off in Settings." : now - item.at > 86400000
       ? "Automatic retry cancelled. More than a day has passed. Review the request before resending."
       : "Automatic retry cancelled because the chat changed. Review the request before resending.");

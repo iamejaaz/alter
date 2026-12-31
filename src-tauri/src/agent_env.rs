@@ -55,9 +55,12 @@ pub async fn claude_reachable(alter_profile: Option<Profile>, api_key: bool) -> 
     let env = saved(false, profile, api_key);
     let mut env = crate::credentials::in_time(move || crate::credentials::fill_env(env)).await.unwrap_or_default();
     env.extend(claude_settings(&settings_file(profile)));
-    let base = env.get("ANTHROPIC_BASE_URL").cloned().or_else(|| std::env::var("ANTHROPIC_BASE_URL").ok());
-    let proxy = ["HTTPS_PROXY", "https_proxy"].iter().find_map(|name| env.get(*name));
-    answers(base.as_deref().unwrap_or("https://api.anthropic.com"), proxy.and_then(|url| reqwest::Proxy::all(url).ok())).await
+    let value = |name: &str| env.get(name).cloned().or_else(|| std::env::var(name).ok()).filter(|value| !value.is_empty());
+    let base = env.get("ANTHROPIC_BASE_URL").cloned().or_else(|| value("ANTHROPIC_BASE_URL").filter(|_| !profile.own()));
+    let except = ["no_proxy", "NO_PROXY"].into_iter().find_map(value).and_then(|hosts| reqwest::NoProxy::from_string(&hosts));
+    let proxy = ["https_proxy", "HTTPS_PROXY", "all_proxy", "ALL_PROXY"].into_iter().find_map(value)
+        .and_then(|url| reqwest::Proxy::https(url).ok()).map(|proxy| proxy.no_proxy(except));
+    answers(base.as_deref().unwrap_or("https://api.anthropic.com"), proxy).await
 }
 
 fn settings_file(profile: Profile) -> std::path::PathBuf {
@@ -84,7 +87,12 @@ fn no_answer(error: &reqwest::Error) -> bool {
 
 async fn answers(url: &str, proxy: Option<reqwest::Proxy>) -> bool {
     let client = crate::http_builder().redirect(reqwest::redirect::Policy::none()).timeout(std::time::Duration::from_secs(5));
-    match proxy.into_iter().fold(client, |client, proxy| client.proxy(proxy)).build() {
+    let client = match proxy {
+        Some(proxy) => client.proxy(proxy),
+        None if url.starts_with("http:") => client.no_proxy(),
+        None => client,
+    };
+    match client.build() {
         Ok(client) => !matches!(client.head(url).send().await, Err(e) if no_answer(&e)),
         Err(_) => true,
     }
