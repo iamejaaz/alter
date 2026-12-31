@@ -68,6 +68,18 @@ let hljs: typeof import("highlight.js/lib/common").default | undefined;
 export const loadColours = async () => { hljs = (await import("highlight.js/lib/common")).default; };
 const loadMath = async () => { ({ drawMath } = await import("../lib/math")); };
 
+function colour(code: HTMLElement, whole: boolean) {
+  if (!hljs) return;
+  const text = code.textContent ?? "";
+  const head = whole ? text : text.slice(0, 5000).split("\n", 16).join("\n");
+  const rest = text.slice(head.length);
+  delete code.dataset.highlighted;
+  code.textContent = head;
+  hljs.highlightElement(code);
+  code.toggleAttribute("data-rest", !!rest);
+  if (rest) code.append(rest);
+}
+
 const parsed = new Map<string, string>();
 const measures: (() => () => void)[] = [];
 
@@ -233,7 +245,9 @@ function Block({ raw, links, heading, tail, onGrow }: { raw: string; links: stri
   useLayoutEffect(() => {
     const root = ref.current;
     if (!root) return;
-    const paint = () => root.querySelectorAll<HTMLElement>('pre code[class*="language-"]:not([data-highlighted])').forEach(code => hljs?.highlightElement(code));
+    const paint = () => root.querySelectorAll<HTMLElement>("pre code").forEach((code, idx) => {
+      if (languageOf(code) && !code.dataset.highlighted) colour(code, expanded.current.has(idx));
+    });
     if (hljs) paint();
     else if (root.querySelector('pre code[class*="language-"]')) void loadColours().then(paint, () => {});
     root.querySelectorAll("pre code").forEach((block, idx) => {
@@ -267,6 +281,7 @@ function Block({ raw, links, heading, tail, onGrow }: { raw: string; links: stri
         const collapsed = el.classList.toggle(limit);
         if (collapsed) expanded.current.delete(idx);
         else expanded.current.add(idx);
+        if (!collapsed && el.hasAttribute("data-rest")) setTimeout(() => colour(el, true));
         more.setAttribute("aria-expanded", String(!collapsed));
         more.textContent = collapsed ? "Show more" : "Show less";
       };
