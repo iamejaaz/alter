@@ -3832,13 +3832,19 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
 
   sendRef.current = send;
 
+  const leaveAsks = (cid: string) => {
+    const steps = (asks[cid] ?? []).flatMap(ask => ask.steps ?? []);
+    if (steps.length) updateConversation(cid, c => ({ ...c, messages: steps.reduce((list, id) => withOutput(list, id, "The user stopped the turn."), c.messages) }));
+    setAsks((a) => ({ ...a, [cid]: [] }));
+  };
+
   const stopChat = (cid: string) => {
     if (!cid) return;
     streamCtlsRef.current[cid]?.abort();
     abortsRef.current[cid]?.abort();
     updateConversation(cid, c => c.queue?.length || watchedChats.has(c.id) ? { ...c, queueHeld: "stopped" } : c);
     for (const ask of asks[cid] ?? []) respondOnce(cid, ask, { behavior: "deny", message: "The user stopped the turn." });
-    setAsks((a) => ({ ...a, [cid]: [] }));
+    leaveAsks(cid);
   };
 
   const stop = () => { if (activeId) stopChat(activeId); };
@@ -3932,7 +3938,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     if (!abortsRef.current[cid]) return;
     interruptsRef.current[cid] = true;
     for (const ask of asks[cid] ?? []) void answerAsk(cid, ask, { behavior: "deny", message: "The user interrupted the turn." });
-    setAsks((a) => ({ ...a, [cid]: [] }));
+    leaveAsks(cid);
     const run = runningProviders.current[cid];
     const controller = abortsRef.current[cid];
     if (run?.codex) void codexInterrupt(cid, run.id).catch(() => controller.abort());

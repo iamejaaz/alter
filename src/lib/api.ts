@@ -1227,6 +1227,7 @@ export async function codexChat(
       return onAsk?.({
         ...common,
         tool: "Bash",
+        steps: [`${p.itemId}/0`],
         input: { command: codexFullCommand({ ...item, ...p }) },
         folder: typeof (p.cwd ?? item.cwd) === "string" ? String(p.cwd ?? item.cwd) : undefined,
         moreRights: (typeof p.kind === "string" && p.kind !== "command") || !!p.networkApprovalContext || !!p.additionalPermissions,
@@ -1241,6 +1242,7 @@ export async function codexChat(
         tool: changes.length === 1 && changes[0].kind === "add" ? "Write" : "Edit",
         input: { file_path: changes.map((c) => c.path).join("\n") || String(p.grantRoot ?? "files in this folder"), changes },
         grantRoot: !!p.grantRoot,
+        steps: changes.map((_, i) => `${p.itemId}/${i}`),
         suggestions: [{ type: "setMode" }],
       });
     }
@@ -1577,6 +1579,7 @@ export interface ToolAsk {
   names?: Record<string, string> | null;
   places?: Record<string, string>;
   agent?: string;
+  steps?: string[];
 }
 
 export async function withSite(convId: string, ask: ToolAsk, folder?: string | null, everyStep = false): Promise<ToolAsk> {
@@ -1863,6 +1866,7 @@ export async function claudeCodeChat(
           suggestions: Array.isArray(r.permission_suggestions) ? r.permission_suggestions : [],
           questions: r.tool_name === "AskUserQuestion" && Array.isArray(input.questions) ? input.questions : undefined,
           agent: typeof r.agent_id === "string" ? r.agent_id : undefined,
+          steps: r.tool_use_id ? [String(r.tool_use_id)] : undefined,
         };
         if (onAsk) onAsk(ask);
         else void answerAsk(convId, ask, { behavior: "deny", message: "No one is available to approve this." });

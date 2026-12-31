@@ -8,7 +8,7 @@ export interface Step {
 
 export const lostResult = "No result was saved because the app closed. This may have run fully or partly. Check before running it again.";
 
-const notRun = /^(?:(?:The user|User) denied (?:this|the) |No one is (?:here|available) to approve this|This was denied, so it did not run|user rejected MCP tool call|Alter is in Chat only mode, so this is switched off|A side question can only read|A panel chat can(?:not get more rights| read only)|This place is private, a panel chat cannot)/;
+const notRun = /^(?:(?:The user|User) denied (?:this|the) |The user (?:stopped|interrupted) the turn|No one is (?:here|available) to approve this|This was denied, so it did not run|user rejected MCP tool call|Alter is in Chat only mode, so this is switched off|A side question can only read|A panel chat can(?:not get more rights| read only)|This place is private, a panel chat cannot)/;
 
 const outputKept = 120_000;
 
