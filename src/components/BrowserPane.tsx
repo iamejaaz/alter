@@ -8,7 +8,7 @@ import PanelClose from "./PanelClose";
 import { useEffect, useRef, useState } from "react";
 import { Channel, invoke } from "@tauri-apps/api/core";
 import { open } from "@tauri-apps/plugin-dialog";
-import { useEscapeHold } from "../lib/escape";
+import { composing, useEscapeHold } from "../lib/escape";
 import { usePickElement } from "../lib/pickElement";
 
 interface Shot {
@@ -672,6 +672,7 @@ export default function BrowserPane({ onClose, onAttach, first, agentUsed }: { o
               if (state === "off") first.current = e.target.value.trim() || undefined;
             }}
             onKeyDown={(e) => {
+              if (composing(e.nativeEvent)) return;
               if (e.key === "Escape") {
                 e.preventDefault();
                 if (state === "off") first.current = undefined;
