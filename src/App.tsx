@@ -970,7 +970,8 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
   };
   const [jobs, setJobs] = useState<Record<string, { since: number; step?: string; steps?: number; thinking?: boolean }>>({});
   const lastProgress = useRef(new Map<string, number>());
-  const [now, setNow] = useState(Date.now());
+  const isSilent = (id: string) => Date.now() - (lastProgress.current.get(id) ?? Date.now()) >= 15 * 60000;
+  const [silent, setSilent] = useState(false);
   useEffect(() => {
     for (const id of snoozedErrors.current.keys()) if (!convErrors[id]) snoozedErrors.current.delete(id);
     const sleeping = conversations.filter(c => c.snoozedUntil);
@@ -4847,10 +4848,10 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
   const [catalogStatus, setCatalogStatus] = useState<"loading" | "empty" | "failed" | "ready">("loading");
   const [codexCatalog, setCodexCatalog] = useState<CodexModel[]>([]);
   useLayoutEffect(() => {
-    if (!activeStreaming) return;
-    const tick = () => { if (!document.hidden) setNow(Date.now()); };
+    if (!activeId || !activeStreaming) return;
+    const tick = () => { if (!document.hidden) setSilent(isSilent(activeId)); };
     tick();
-    const timer = window.setInterval(tick, 60_000);
+    const timer = window.setInterval(tick, 1000);
     document.addEventListener("visibilitychange", tick);
     return () => {
       window.clearInterval(timer);
@@ -6416,7 +6417,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
                   </div>
                 ))}
             {activeStreaming && active && (() => {
-              const quiet = !liveAsk && !runningTasks && now - (lastProgress.current.get(active.id) ?? liveJob?.since ?? now) >= 15 * 60000;
+              const quiet = !liveAsk && !runningTasks && silent && isSilent(active.id);
               return (
                 <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5 py-1.5 text-[0.8125rem] text-[var(--txt-dim)]">
                   <span aria-hidden="true" className={`live-dots shrink-0 ${liveAsk ? "[&_i]:animate-none" : ""}`}><i /><i /><i /></span>
