@@ -335,14 +335,19 @@ const SKIPPED = "Skipped. Use your best judgment and say what you assumed.";
 
 function Questions({ ask, onAnswer }: { ask: ToolAsk; onAnswer: (a: Answer) => void }) {
   const qs = ask.questions ?? [];
+  const moved = useRef(false);
   const [at, setAt] = useState(0);
   const [picked, setPicked] = useState<Record<string, string[]>>({});
   const [other, setOther] = useState<Record<string, string>>({});
   const q = qs[at];
   const last = at === qs.length - 1;
   const value = (key: string, p = picked, o = other) => [...(p[key] ?? []), ...(o[key]?.trim() ? [o[key].trim()] : [])].join(", ");
+  const go = (to: number) => {
+    moved.current = true;
+    setAt(to);
+  };
   const finish = (p: Record<string, string[]>, o: Record<string, string>) => {
-    if (!last) return setAt(at + 1);
+    if (!last) return go(at + 1);
     const answers: Record<string, string> = {};
     for (const x of qs) answers[x.question] = value(x.question, p, o) || SKIPPED;
     if (qs.every((x) => answers[x.question] === SKIPPED)) return onAnswer({ behavior: "deny", message: "The user skipped every question. Use your best judgment and say what you assumed." });
@@ -397,7 +402,7 @@ function Questions({ ask, onAnswer }: { ask: ToolAsk; onAnswer: (a: Answer) => v
         <input
           key={q.question}
           aria-label={`Other answer to: ${q.question}`}
-          autoFocus={at > 0}
+          autoFocus={moved.current}
           value={other[q.question] ?? ""}
           onChange={(e) => {
             setOther((x) => ({ ...x, [q.question]: e.target.value }));
@@ -415,7 +420,7 @@ function Questions({ ask, onAnswer }: { ask: ToolAsk; onAnswer: (a: Answer) => v
           {last ? qs.length > 1 ? "Send answers" : "Send answer" : "Next"}
         </button>
         {at > 0 && (
-          <button className={plain} onClick={() => setAt(at - 1)}>
+          <button className={plain} onClick={() => go(at - 1)}>
             Back
           </button>
         )}
