@@ -76,6 +76,60 @@ function measureLater(read: () => () => void) {
   requestAnimationFrame(() => measures.splice(0).map(run => run()).forEach(write => write()));
 }
 
+const undrawn = new Map<Element, () => void>();
+const watchers = new WeakMap<Element, IntersectionObserver>();
+const reach = 1500;
+let looking = false;
+
+export function drawNear(roots: Iterable<Element>) {
+  for (const root of roots) {
+    const draw = undrawn.get(root);
+    undrawn.delete(root);
+    root.removeAttribute("data-undrawn");
+    draw?.();
+  }
+}
+
+function scrollerOf(root: Element) {
+  let box = root.parentElement;
+  while (box && !/auto|scroll/.test(getComputedStyle(box).overflowY)) box = box.parentElement;
+  return box;
+}
+
+function watch(root: Element) {
+  const box = scrollerOf(root);
+  if (!box) return drawNear([root]);
+  let watcher = watchers.get(box);
+  if (!watcher) watchers.set(box, watcher = new IntersectionObserver(seen => {
+    const near = seen.filter(entry => entry.isIntersecting).map(entry => entry.target);
+    near.forEach(root => watcher!.unobserve(root));
+    const above = CSS.supports("overflow-anchor", "auto") ? [] : near.filter(root => root.getBoundingClientRect().top < box.getBoundingClientRect().top);
+    const height = () => above.reduce((sum, root) => sum + root.getBoundingClientRect().height, 0);
+    const before = height();
+    drawNear(near);
+    const grown = height() - before;
+    if (grown) box.scrollTop += grown;
+  }, { root: box, rootMargin: `${reach}px 0px` }));
+  watcher.observe(root);
+}
+
+function drawLater(root: HTMLElement, draw: () => void) {
+  undrawn.set(root, draw);
+  root.setAttribute("data-undrawn", "");
+  if (looking) return;
+  looking = true;
+  requestAnimationFrame(() => {
+    looking = false;
+    const [near, far]: Element[][] = [[], []];
+    for (const root of undrawn.keys()) {
+      const { top, bottom } = root.getBoundingClientRect();
+      (bottom > -reach && top < innerHeight + reach ? near : far).push(root);
+    }
+    drawNear(near);
+    far.forEach(watch);
+  });
+}
+
 function blockHtml(raw: string, links: string, tail: boolean) {
   const key = links + raw;
   const cached = parsed.get(key);
@@ -162,14 +216,18 @@ function Block({ raw, links, heading, tail, onGrow }: { raw: string; links: stri
     const root = ref.current;
     if (!root) return;
     if (!hasMath.test(raw)) return;
-    if (drawMath) return drawMath(root);
+    if (tail && drawMath) return drawMath(root);
     let current = true;
-    void loadMath().then(() => {
-      if (!current) return;
+    const later = (grown?: () => void) => drawLater(root, () => {
       drawMath?.(root);
-      onGrow?.();
-    }, () => {});
-    return () => { current = false; };
+      grown?.();
+    });
+    if (drawMath) later();
+    else void loadMath().then(() => { if (current) later(onGrow); }, () => {});
+    return () => {
+      current = false;
+      undrawn.delete(root);
+    };
   }, [html]);
 
   useLayoutEffect(() => {

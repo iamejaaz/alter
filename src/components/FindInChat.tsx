@@ -1,4 +1,5 @@
 import { RefObject, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState } from "react";
+import { drawNear } from "./Markdown";
 import { foldPlaces, fold, mayShow } from "../lib/chatSearch";
 import { composing } from "../lib/escape";
 import { countIn, readMessage, textNodes, type MessageRow } from "../lib/messageText";
@@ -128,6 +129,8 @@ export default function FindInChat({ container, items, last, base, start, end, o
   const show = () => {
     const { rows, start, end, onShow } = latest.current;
     const at = rows[place.current.row]?.at;
+    const row = at !== undefined && container.current?.querySelector(`[data-chat-message][data-index="${rows[place.current.row].i}"]`);
+    if (row) drawNear(row.querySelectorAll("[data-undrawn]"));
     if (at !== undefined && jumped.current !== jump.current && (at < start || (at === start && at > 0) || at >= (end ?? Infinity) - 1)) onShow(at);
   };
   const go = () => {
@@ -195,7 +198,7 @@ export default function FindInChat({ container, items, last, base, start, end, o
     const places = new Map(rows.map((row, i) => [String(row.i), i]));
     for (const el of root.querySelectorAll<HTMLElement>("[data-chat-message]")) {
       const at = places.get(el.dataset.index!);
-      if (at !== undefined) drawn.current.set(at, messageMatch(el, term));
+      if (at !== undefined && !el.querySelector("[data-undrawn]")) drawn.current.set(at, messageMatch(el, term));
     }
     redraw();
     void scan(settled);
