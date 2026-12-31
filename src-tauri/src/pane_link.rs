@@ -55,7 +55,7 @@ pub fn asking(target: Option<&str>) -> bool {
         .is_some_and(|link| link.streams(target.unwrap_or(&link.target)) && link.asks())
 }
 
-pub fn start(page: &str, target: &str, frame: impl Fn(Value) + Send + 'static) -> Result<u64, String> {
+pub fn start(page: &str, target: &str, late: Option<Value>, frame: impl Fn(Value) + Send + 'static) -> Result<u64, String> {
     static NEXT: AtomicU64 = AtomicU64::new(1);
     let id = NEXT.fetch_add(1, Ordering::Relaxed);
     if let Some(link) = LINK.lock().unwrap_or_else(|e| e.into_inner()).as_mut().filter(|link| link.streams(target)) {
@@ -78,8 +78,11 @@ pub fn start(page: &str, target: &str, frame: impl Fn(Value) + Send + 'static) -
     let (out, queue) = channel();
     let alive = Arc::new(AtomicBool::new(true));
     let (running, page) = (alive.clone(), target.to_owned());
+    if let Some(late) = &late {
+        frame(late.clone());
+    }
+    let question = Arc::new(Mutex::new(Question { open: late, left: false }));
     let frame: Arc<Mutex<Frame>> = Arc::new(Mutex::new(Box::new(frame)));
-    let question: Arc<Mutex<Question>> = Default::default();
     let (show, asked) = (frame.clone(), question.clone());
     std::thread::spawn(move || {
         run(socket, queue, &page, &running, &show, &asked);
@@ -106,6 +109,11 @@ impl Link {
     fn send(&self, method: &str, params: Value, reply: Option<Reply>) {
         let _ = self.out.send((json!({"method": method, "params": params}), reply));
     }
+}
+
+pub fn question(asked: &Value) -> Value {
+    let short = |value: &Value| value.as_str().unwrap_or_default().chars().take(2000).collect::<String>();
+    json!({"kind": asked["type"], "message": short(&asked["message"]), "text": short(&asked["defaultPrompt"]), "url": short(&asked["url"])})
 }
 
 pub fn send(target: &str, method: &str, params: Value) -> bool {
@@ -175,9 +183,7 @@ fn run(
             }
             (frame.lock().unwrap_or_else(|e| e.into_inner()))(message["params"]["data"].take());
         } else if message["method"] == "Page.javascriptDialogOpening" {
-            let asked = &message["params"];
-            let short = |value: &Value| value.as_str().unwrap_or_default().chars().take(2000).collect::<String>();
-            let open = json!({"kind": asked["type"], "message": short(&asked["message"]), "text": short(&asked["defaultPrompt"]), "url": short(&asked["url"])});
+            let open = self::question(&message["params"]);
             waiting.clear();
             if crate::browser::driven(target) {
                 unanswered = Some((Instant::now(), open));

@@ -1,6 +1,8 @@
 use headless_chrome::protocol::cdp::{Emulation, Input, Page};
+use headless_chrome::protocol::cdp::types::Event;
 use headless_chrome::{Browser, Tab};
-use std::sync::{Arc, Mutex};
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex, Weak};
 use std::time::Duration;
 
 pub(crate) const CALL_WAIT: Duration = Duration::from_secs(300);
@@ -62,11 +64,60 @@ fn with_browser<T>(state: &PaneState, f: impl FnOnce(&Browser) -> Result<T, Stri
     let mut guard = state.0.lock().map_err(|e| e.to_string())?;
     if guard.as_ref().is_none_or(|(endpoint, _, since)| endpoint != &ws || (since.elapsed() > RENEW && !crate::pane_link::asking(None))) {
         let browser = Browser::connect_with_timeout(ws.clone(), CALL_WAIT).map_err(|e| e.to_string())?;
-        *guard = Some((ws, browser, std::time::Instant::now()));
+        retire(guard.replace((ws, browser, std::time::Instant::now())));
     }
     let browser = guard.as_ref().unwrap().1.clone();
     drop(guard);
+    hear_questions(&browser);
     f(&browser)
+}
+
+struct Asked {
+    tab: Arc<Tab>,
+    question: serde_json::Value,
+    late: bool,
+    browser: Option<Browser>,
+}
+
+static ASKED: Mutex<Option<HashMap<String, Asked>>> = Mutex::new(None);
+
+fn asked<T>(change: impl FnOnce(&mut HashMap<String, Asked>) -> T) -> T {
+    change(ASKED.lock().unwrap_or_else(|e| e.into_inner()).get_or_insert_default())
+}
+
+fn retire(old: Option<(String, Browser, std::time::Instant)>) {
+    if let Some((_, browser, _)) = old {
+        asked(|all| all.values_mut().for_each(|one| {
+            one.browser.get_or_insert_with(|| browser.clone());
+        }));
+    }
+}
+
+fn hear_questions(browser: &Browser) {
+    static HEARD: Mutex<Vec<Weak<Tab>>> = Mutex::new(Vec::new());
+    let Ok(tabs) = browser.get_tabs().lock().map(|tabs| tabs.clone()) else { return };
+    let mut heard = HEARD.lock().unwrap_or_else(|e| e.into_inner());
+    heard.retain(|tab| tab.strong_count() > 0);
+    for tab in tabs {
+        let page = Arc::downgrade(&tab);
+        if heard.iter().any(|tab| tab.ptr_eq(&page)) {
+            continue;
+        }
+        heard.push(page.clone());
+        let _ = tab.add_event_listener(Arc::new(move |event: &Event| {
+            let Some(tab) = page.upgrade() else { return };
+            match event {
+                Event::PageJavascriptDialogOpening(event) => {
+                    let question = serde_json::to_value(&event.params).map(|params| crate::pane_link::question(&params)).unwrap_or_default();
+                    asked(|all| all.insert(tab.get_target_id().clone(), Asked { tab: tab.clone(), question, late: false, browser: None }));
+                }
+                Event::PageJavascriptDialogClosed(_) => {
+                    asked(|all| all.remove(tab.get_target_id()));
+                }
+                _ => {}
+            }
+        }));
+    }
 }
 
 fn user_acts(target: &str) {
@@ -166,7 +217,7 @@ fn drop_on_error<T>(state: &PaneState, r: Result<T, String>) -> Result<T, String
     if r.is_err() {
         *ENDPOINT.lock().unwrap_or_else(|e| e.into_inner()) = None;
         if let Ok(mut g) = state.0.lock() {
-            *g = None;
+            retire(g.take());
         }
     }
     r
@@ -296,7 +347,8 @@ pub async fn pane_snapshot(
                     .ok_or("no_open_tab")?;
                 Ok((hold(browser, &target)?, tabs))
             })?;
-            let asking = crate::pane_link::asking(Some(t.get_target_id()));
+            asked(|all| all.retain(|id, _| tabs.iter().any(|tab| tab.id == *id)));
+            let asking = crate::pane_link::asking(Some(t.get_target_id())) || asked(|all| all.contains_key(t.get_target_id()));
             let plain = image == Some(false) || asking;
             let size = if plain { measure(&t) } else { fit_page(&t, width, height, scale) };
             let quiet = silent(&size);
@@ -339,6 +391,13 @@ pub async fn pane_stream(
 
 fn stream(tab: &Arc<Tab>, page: &str, width: f64, height: f64, scale: Option<f64>, phone: bool, frame: impl Fn(serde_json::Value) + Send + 'static) -> Result<(u64, Vec<f64>), String> {
     let target = tab.get_target_id();
+    let late = asked(|all| all.get_mut(target).filter(|_| !crate::pane_link::live(target)).map(|one| {
+        one.late = true;
+        one.question.clone()
+    }));
+    if late.is_some() {
+        return Ok((crate::pane_link::start(page, target, late, frame)?, vec![0.0, 0.0]));
+    }
     tab.bring_to_front().map_err(|e| e.to_string())?;
     let id = {
         let sizing = sizing(target);
@@ -346,7 +405,7 @@ fn stream(tab: &Arc<Tab>, page: &str, width: f64, height: f64, scale: Option<f64
         if !crate::pane_link::live(target) {
             tab.call_method(Emulation::ClearDeviceMetricsOverride(None)).map_err(|e| e.to_string())?;
         }
-        let id = crate::pane_link::start(page, target, frame)?;
+        let id = crate::pane_link::start(page, target, None, frame)?;
         if width >= 200.0 && height >= 200.0 {
             let _ = set_size(tab, width.round(), height.round(), scale, phone);
         }
@@ -366,12 +425,19 @@ fn stream(tab: &Arc<Tab>, page: &str, width: f64, height: f64, scale: Option<f64
 }
 
 #[tauri::command]
-pub fn pane_answer(target: String, accept: bool, text: Option<String>) {
+pub async fn pane_answer(target: String, accept: bool, text: Option<String>) -> Result<(), String> {
+    if let Some(tab) = asked(|all| all.get(&target).filter(|one| one.late).map(|one| one.tab.clone())) {
+        return blocking(&(), move |_| {
+            let dialog = tab.get_dialog();
+            if accept { dialog.accept(text) } else { dialog.dismiss() }.map_err(|e| e.to_string())
+        }).await;
+    }
     let mut params = serde_json::json!({ "accept": accept });
     if let Some(text) = text {
         params["promptText"] = text.into();
     }
     crate::pane_link::send(&target, "Page.handleJavaScriptDialog", params);
+    Ok(())
 }
 
 #[tauri::command]
@@ -428,6 +494,9 @@ const CURSOR: &str = r#"(() => {
 fn text(tab: &Arc<Tab>, expression: &str) -> Result<String, String> {
     if let Some(answer) = crate::pane_link::call(tab.get_target_id(), "Runtime.evaluate", serde_json::json!({"expression": expression, "returnByValue": true})) {
         return answer.map(|v| v["result"]["value"].as_str().unwrap_or_default().to_owned());
+    }
+    if asked(|all| all.contains_key(tab.get_target_id())) {
+        return Err("The page asks a question. Answer it first.".into());
     }
     let expression = expression.to_owned();
     within(tab, move |tab| tab.evaluate(&expression, false)
