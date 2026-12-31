@@ -247,7 +247,7 @@ export function groupMessages(messages: Message[], streaming = false): RenderIte
     if (m.stopped && asked >= 0) items.push({ kind: "stopped", key: `p${i}`, index: asked, partial: true });
   };
   messages.forEach((m, i) => {
-    if (m.role === "user" && !m.peer) closeFailed();
+    if (m.role === "user" && !m.peer && !m.woke) closeFailed();
     if (m.role === "user" && !m.peer && !m.hidden) asked = i;
     if (m.role === "user" && !m.peer) {
       if (!m.followUpId || waiting === null) closeTurn();
@@ -2895,7 +2895,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
       });
       if (isLocalAgentUrl(settings.baseUrl)) receipts.current.set(convId!, runId);
       updateConversation(convId!, c => ({ ...c, activeRun: undefined, checkpoint: undefined }));
-      finishedTurn(convId!, Date.now() - startedAt, outcome, byRoutine, !!opts?.due || gaveUp || (!!autoFixPr && outcome === "limited" && !(lastAsk?.autoFixPr && destination?.limitEnds)));
+      finishedTurn(convId!, Date.now() - startedAt, outcome, byRoutine, !!opts?.due || !!userMsg.woke || gaveUp || (!!autoFixPr && outcome === "limited" && !(lastAsk?.autoFixPr && destination?.limitEnds)));
       setInflight(convId!, false);
       setStreamingIds((ids) => ids.filter((x) => x !== convId));
       delete abortsRef.current[convId!];
@@ -3031,13 +3031,13 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
         reading = value;
         if (!localConn?.apiKey) setAccountUsage(onCodex, alterProfile, value);
       };
-      let lastRequest = userMsg.createdAt!;
+      let lastRequest = (userMsg.woke && lastAsk?.createdAt) || userMsg.createdAt!;
       const scheduleRecovery = (notice: string, providerError: boolean) => {
         const now = Date.now();
         const { weekly, confirmed, known, at } = recoveryTime(reading, notice,
           text => limitNotice.test(text) && /5-hour|session limit/i.test(text) ? limitResetAt(text, now) : null, now);
         limitEnds = at ?? undefined;
-        if (side || localConn?.apiKey || restore?.retry || opts?.resumed?.source === "manual" || opts?.text === RESUME_TEXT || redo || opts?.onPeerReply || opts?.hidden || opts?.routineId || room || destination?.peer || destination?.routineId ||
+        if (side || localConn?.apiKey || restore?.retry || opts?.resumed?.source === "manual" || opts?.text === RESUME_TEXT || redo || opts?.onPeerReply || (opts?.hidden && !userMsg.woke) || opts?.routineId || room || destination?.peer || destination?.routineId ||
             controller.signal.aborted || interruptsRef.current[convId!] || !settings.activeConnectionId) return;
         if (/out of credits/i.test(notice)) return;
         if (!at || (!confirmed && !providerError) || !mayResume(settingsRef.current.resumeAfterLimit, weekly)) return;
@@ -3380,7 +3380,8 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
           messages: [
             ...c.messages.slice(0, -1),
             ...(reply.content ? [reply] : []),
-          ].filter((m, i, all) => !m.woke || i < all.length - 1),
+          ].filter((m, i, all) => !m.woke || i < all.length - 1)
+            .map(m => userMsg.woke && m.failed && m.createdAt === lastRequest ? { ...m, failed: undefined, failedBy: undefined } : m),
         }));
         outcome = interrupted ? "stopped" : limitMessage ? "limited" : "finished";
         if (!interrupted && limitMessage) scheduleRecovery(limitMessage, false);
@@ -3399,7 +3400,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
           if (controller.signal.aborted || interruptsRef.current[convId]) return;
           setConvError(convId, explanation);
           if (room) bridgeRounds.current.delete(room);
-          if (!opts?.onPeerReply && !userMsg.woke) markFailed(convId, explanation, onCodex ? "codex" : "claude");
+          if (!opts?.onPeerReply) markFailed(convId, explanation, onCodex ? "codex" : "claude");
           else updateConversation(convId, (c) => ({ ...c, messages: c.messages.filter((m, i) => i !== c.messages.length - 1 || !!m.content) }));
         } else markStopped(convId);
       } finally {
