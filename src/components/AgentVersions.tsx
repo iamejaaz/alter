@@ -59,7 +59,7 @@ function VersionRow({ kind }: { kind: Agent }) {
 export default function AgentVersions({ kinds }: { kinds: Agent[] }) {
   if (!kinds.length) return null;
   return (
-    <section aria-label="Agent versions" className="mt-8 border-t border-[var(--bd-soft)]">
+    <section aria-label="Agent versions" className="mt-8 empty:hidden border-t border-[var(--bd-soft)]">
       {kinds.map((kind) => <VersionRow key={kind} kind={kind} />)}
     </section>
   );
