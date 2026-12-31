@@ -248,6 +248,12 @@ pub async fn pane_find(state: tauri::State<'_, PaneState>, target: String, text:
     blocking(state.inner(), move |state| tab(state, &target).and_then(|t| find_text(&t, &text, back, restart))).await
 }
 
+fn picture(tab: Arc<Tab>) -> Result<Vec<u8>, String> {
+    let (done, taken) = std::sync::mpsc::channel();
+    std::thread::spawn(move || done.send(tab.capture_screenshot(Page::CaptureScreenshotFormatOption::Jpeg, Some(70), None, true).map_err(|e| e.to_string())));
+    taken.recv_timeout(Duration::from_secs(3)).unwrap_or(Ok(Vec::new()))
+}
+
 #[tauri::command]
 pub async fn pane_snapshot(
     state: tauri::State<'_, PaneState>,
@@ -271,7 +277,7 @@ pub async fn pane_snapshot(
                 (page_size(&t), Vec::new())
             } else {
                 let size = fit_page(&t, width, height, scale)?;
-                (size, t.capture_screenshot(Page::CaptureScreenshotFormatOption::Jpeg, Some(70), None, true).map_err(|e| e.to_string())?)
+                (size, picture(t.tab.clone())?)
             };
             Ok(serde_json::json!({
                 "target": t.get_target_id(),
