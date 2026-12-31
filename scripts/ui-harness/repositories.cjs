@@ -113,7 +113,7 @@ const path = require("node:path");
     for (const scheme of ["dark", "light"]) {
       const { page, context, button, pick, calls } = await open(scheme);
       await menu(page);
-      const toggle = page.getByRole("switch", { name: "Undo file changes" });
+      const toggle = page.getByRole("switch", { name: "Keep undo for file changes" });
       await toggle.getByText("On", { exact: true }).waitFor();
       assert.equal(await toggle.isDisabled(), false);
       await button("New chat in worktree…").click();

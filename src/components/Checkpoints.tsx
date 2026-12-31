@@ -3,7 +3,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { confirmDialog } from "../lib/confirm";
 import type { Message } from "../lib/store";
 import { Diff, diffLines } from "./AskCard";
-import { IconChevronRight } from "./Icons";
+import { IconChevronRight, IconReload } from "./Icons";
 import WorkSection from "./WorkSection";
 
 type Turn = {
@@ -108,10 +108,10 @@ export function useGit(folder: string | null) {
 export function UndoSwitch({ folder, on, onChange }: { folder: string; on: boolean; onChange: (on: boolean) => void }) {
   const git = useGit(folder);
   return (
-    <button role="switch" aria-checked={git && on} aria-label="Undo file changes" disabled={!git} onClick={() => onChange(!on)}
+    <button role="switch" aria-checked={git && on} aria-label="Keep undo for file changes" disabled={!git} onClick={() => onChange(!on)}
       title={git ? "Remember the files before each turn, so you can put them back" : "Undo works in folders that use Git"}
-      className="flex w-full items-center justify-between gap-2 rounded-lg px-2 py-2 text-left hover:bg-[var(--panel)] disabled:opacity-60">
-      Undo file changes <span className="text-[var(--txt-dim)]">{git ? on ? "On" : "Off" : "Needs Git"}</span>
+      className="flex w-full items-center gap-2 rounded-lg px-2 py-2 text-left hover:bg-[var(--panel)] disabled:opacity-60">
+      <span aria-hidden className="grid w-4 shrink-0 -scale-x-100 place-items-center"><IconReload /></span><span className="flex-1">Keep undo for file changes</span> <span className="text-[var(--txt-dim)]">{git ? on ? "On" : "Off" : "Needs Git"}</span>
     </button>
   );
 }
