@@ -657,6 +657,7 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     setDraftProjectId(null);
     setActiveId(id);
     setView("chat");
+    if (id === activeId) focusComposer();
   };
   const openNotified = useRef(openChat);
   openNotified.current = (id) => {
