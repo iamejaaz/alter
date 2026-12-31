@@ -89,6 +89,7 @@ pub fn start(page: &str, target: &str, frame: impl Fn(Value) + Send + 'static) -
     link.send("Page.enable", json!({}), None);
     link.send("Inspector.enable", json!({}), None);
     link.send("Page.bringToFront", json!({}), None);
+    link.send("Emulation.setFocusEmulationEnabled", json!({"enabled": true}), None);
     *LINK.lock().unwrap_or_else(|e| e.into_inner()) = Some(link);
     Ok(id)
 }
