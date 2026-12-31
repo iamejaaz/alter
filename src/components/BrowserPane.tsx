@@ -90,6 +90,7 @@ export default function BrowserPane({ onClose, onAttach, first, agentUsed }: { o
   const [error, setError] = useState("");
   const [download, setDownload] = useState<Download | null>(null);
   const downloadAt = useRef(0);
+  const stayedAt = useRef(0);
   const actedAt = useRef(0);
   const choosing = useRef(false);
   const chooseFiles = async (target: string, { files, many }: FilesAsked) => {
@@ -417,7 +418,7 @@ export default function BrowserPane({ onClose, onAttach, first, agentUsed }: { o
     let error = await invoke("pane_navigate", { target: next.target, action: "open", url }).then(() => "", e => String(e));
     if (error.includes("ERR_ABORTED")) {
       await new Promise(resolve => window.setTimeout(resolve, 200));
-      if (downloadAt.current >= from) error = "";
+      if (downloadAt.current >= from || stayedAt.current >= from) error = "";
     }
     if (loadingNow.current !== next) return;
     if (error) setActError({ message: loadError(error.replace(/^Error:\s*/, "")), address: url, load: next });
@@ -457,6 +458,7 @@ export default function BrowserPane({ onClose, onAttach, first, agentUsed }: { o
   useEffect(() => { if (first.current) void start(); }, []);
 
   const answer = (accept: boolean, text?: string) => {
+    if (question?.kind === "beforeunload" && !accept) stayedAt.current = Date.now();
     void invoke("pane_answer", { target: shot?.target, accept, text }).catch(() => {});
     setQuestion(null);
     if (viewRef.current?.contains(document.activeElement)) focusPage();
