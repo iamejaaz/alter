@@ -214,7 +214,7 @@ const bash = (id, command) => [
     await emit({ type: "result", is_error: true, result: "Provider unavailable." });
     await finish();
     await idle();
-    assert(!(await saved()).messages.some(m => m.failed));
+    assert((await saved()).messages.filter(m => m.role === "user" && !m.hidden).at(-1).failed.includes("Provider unavailable."));
     await page.getByText(/Provider unavailable/).first().waitFor();
     await page.evaluate(() => window.wake({ convId: "gone" }));
     await called("claude_close");
