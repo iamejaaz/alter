@@ -141,6 +141,12 @@ export default function BrowserPane({ onClose, onAttach, first, agentUsed }: { o
   const [choices, setChoices] = useState<Choices | null>(null);
   const [question, setQuestion] = useState<PageQuestion | null>(null);
 
+  const leaveNewTab = () => {
+    if (!newTab.current) return;
+    newTab.current = null;
+    opening.current = null;
+  };
+
   const showLoading = (next: typeof loading) => {
     loadingNow.current = next;
     setLoading(next);
@@ -169,7 +175,7 @@ export default function BrowserPane({ onClose, onAttach, first, agentUsed }: { o
         if (closed || target !== selected.current) return;
         if (target && target !== s.target) {
           selected.current = null;
-          newTab.current = null;
+          leaveNewTab();
           addressRef.current?.blur();
           setActError(null);
         }
@@ -665,7 +671,7 @@ export default function BrowserPane({ onClose, onAttach, first, agentUsed }: { o
             value={address}
             disabled={starting || state !== "live" && state !== "off"}
             onFocus={(e) => {
-              if (shot) selected.current = shot.target;
+              if (shot && !newTab.current) selected.current = shot.target;
               setEditing(true);
               e.target.select();
               picked.current = true;
@@ -724,7 +730,7 @@ export default function BrowserPane({ onClose, onAttach, first, agentUsed }: { o
             key={shot.target}
             aria-label="Interactive browser page"
             tabIndex={0}
-            onFocus={() => { selected.current = shot.target; setFocused(true); }}
+            onFocus={() => { leaveNewTab(); selected.current = shot.target; setFocused(true); }}
             onBlur={() => setFocused(false)}
             onKeyDown={(e) => void onKey(e)}
             onWheel={(e) => {
