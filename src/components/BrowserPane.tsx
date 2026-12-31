@@ -44,6 +44,7 @@ const LOAD_ERRORS: [RegExp, string][] = [
   [/INVALID_AUTH_CREDENTIALS/, "This site asks for a user name and password, which this browser cannot ask for. Open it in your default browser."],
   [/ERR_ABORTED/, "This address did not open a page"],
 ];
+const stoppedBrowser = (raw: string) => /not_running|underlying connection is closed/.test(raw);
 const loadError = (raw: string) => LOAD_ERRORS.find(([code]) => code.test(raw))?.[1]
   ?? (raw.includes("net::") ? "This page could not be opened" : raw);
 
@@ -396,7 +397,7 @@ export default function BrowserPane({ onClose, onAttach, first, agentUsed }: { o
         showChoices(await invoke(cmd, cmd.startsWith("pane_") ? { target: shot?.target, ...args } : args));
         setActError(null);
       } catch (e) {
-        setActError({ message: String(e).replace(/^Error:\s*/, "") });
+        setActError(stoppedBrowser(String(e)) ? null : { message: String(e).replace(/^Error:\s*/, "") });
       }
     });
     actions.current = pending;
@@ -421,6 +422,13 @@ export default function BrowserPane({ onClose, onAttach, first, agentUsed }: { o
       if (downloadAt.current >= from || stayedAt.current >= from) error = "";
     }
     if (loadingNow.current !== next) return;
+    if (stoppedBrowser(error)) {
+      first.current = url;
+      showLoading(null);
+      setShot(null);
+      setState("off");
+      return;
+    }
     if (error) setActError({ message: loadError(error.replace(/^Error:\s*/, "")), address: url, load: next });
     loaded.current = next;
     afterInput.current?.();
