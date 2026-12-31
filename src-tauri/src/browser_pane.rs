@@ -817,17 +817,24 @@ fn address(raw: &str) -> Result<String, String> {
 #[tauri::command]
 pub async fn pane_navigate(state: tauri::State<'_, PaneState>, target: String, action: String, url: Option<String>) -> Result<(), String> {
     user_acts(&target);
+    if action == "open" {
+        crate::agent_browser::touch();
+        let address = address(url.as_deref().unwrap_or_default())?;
+        return blocking(state.inner(), move |state| {
+            let opened = crate::pane_link::navigate(&crate::browser_link::page_url(&target)?, &address);
+            if opened.is_err() && crate::agent_browser::ws_url().is_none() {
+                return drop_on_error(state, Err("not_running".into()));
+            }
+            opened
+        }).await;
+    }
     blocking(state.inner(), move |state| {
         let r = tab(state, &target).and_then(|t| {
             let res = match action.as_str() {
                 "back" => t.evaluate("history.back()", false).map(|_| ()),
                 "forward" => t.evaluate("history.forward()", false).map(|_| ()),
                 "reload" => t.reload(false, None).map(|_| ()),
-                "stop" => t.call_method(Page::StopLoading(None)).map(|_| ()),
-                _ => {
-                    let target = address(url.as_deref().unwrap_or_default())?;
-                    t.navigate_to(&target).map(|_| ())
-                }
+                _ => t.call_method(Page::StopLoading(None)).map(|_| ()),
             };
             res.map_err(|e| e.to_string())
         });

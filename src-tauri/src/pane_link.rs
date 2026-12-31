@@ -140,6 +140,24 @@ pub fn call(target: &str, method: &str, params: Value) -> Option<Result<Value, S
     Some(answer.recv_timeout(Duration::from_secs(1)).unwrap_or_else(|_| Err("The browser did not answer.".into())))
 }
 
+pub fn navigate(page: &str, url: &str) -> Result<(), String> {
+    let (mut socket, _) = tungstenite::connect(page).map_err(|e| e.to_string())?;
+    if let MaybeTlsStream::Plain(stream) = socket.get_mut() {
+        stream.set_read_timeout(Some(crate::browser_pane::CALL_WAIT)).map_err(|e| e.to_string())?;
+    }
+    socket.send(Message::text(json!({"id": 1, "method": "Page.navigate", "params": {"url": url}}).to_string())).map_err(|e| e.to_string())?;
+    loop {
+        let Message::Text(text) = socket.read().map_err(|e| e.to_string())? else { continue };
+        let Ok(answer) = serde_json::from_str::<Value>(text.as_str()) else { continue };
+        if answer["id"] == 1 {
+            return match answer["error"]["message"].as_str().or(answer["result"]["errorText"].as_str()) {
+                Some(problem) => Err(problem.to_owned()),
+                None => Ok(()),
+            };
+        }
+    }
+}
+
 fn run(
     mut socket: tungstenite::WebSocket<MaybeTlsStream<std::net::TcpStream>>,
     queue: Receiver<(Value, Option<Reply>)>,
