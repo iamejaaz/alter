@@ -7,6 +7,7 @@ use std::time::Duration;
 
 pub(crate) const CALL_WAIT: Duration = Duration::from_secs(300);
 pub(crate) const RENEW: Duration = Duration::from_secs(240);
+const IDLE: Duration = Duration::from_secs(24 * 60 * 60);
 
 #[derive(Default, Clone)]
 pub struct PaneState(Arc<Mutex<Option<(String, Browser, std::time::Instant)>>>);
@@ -62,9 +63,13 @@ fn with_browser<T>(state: &PaneState, f: impl FnOnce(&Browser) -> Result<T, Stri
     let ws = endpoint().ok_or("not_running")?;
     crate::agent_browser::touch();
     let mut guard = state.0.lock().map_err(|e| e.to_string())?;
+    if let Some((_, _, since)) = guard.as_mut().filter(|(endpoint, _, since)| endpoint == &ws && since.elapsed() > RENEW && holds_question()) {
+        *since = std::time::Instant::now();
+    }
     if guard.as_ref().is_none_or(|(endpoint, _, since)| endpoint != &ws || (since.elapsed() > RENEW && !crate::pane_link::asking(None))) {
-        let browser = Browser::connect_with_timeout(ws.clone(), CALL_WAIT).map_err(|e| e.to_string())?;
-        retire(guard.replace((ws, browser, std::time::Instant::now())));
+        let browser = Browser::connect_with_timeout(ws.clone(), IDLE).map_err(|e| e.to_string())?;
+        *guard = Some((ws, browser, std::time::Instant::now()));
+        asked(HashMap::clear);
     }
     let browser = guard.as_ref().unwrap().1.clone();
     drop(guard);
@@ -76,7 +81,6 @@ struct Asked {
     tab: Arc<Tab>,
     question: serde_json::Value,
     late: bool,
-    browser: Option<Browser>,
 }
 
 static ASKED: Mutex<Option<HashMap<String, Asked>>> = Mutex::new(None);
@@ -85,12 +89,9 @@ fn asked<T>(change: impl FnOnce(&mut HashMap<String, Asked>) -> T) -> T {
     change(ASKED.lock().unwrap_or_else(|e| e.into_inner()).get_or_insert_default())
 }
 
-fn retire(old: Option<(String, Browser, std::time::Instant)>) {
-    if let Some((_, browser, _)) = old {
-        asked(|all| all.values_mut().for_each(|one| {
-            one.browser.get_or_insert_with(|| browser.clone());
-        }));
-    }
+fn holds_question() -> bool {
+    let tabs = asked(|all| all.values().map(|one| one.tab.clone()).collect::<Vec<_>>());
+    tabs.iter().any(|tab| within(tab, |tab| tab.get_target_info().map_err(|e| e.to_string())).is_ok())
 }
 
 fn hear_questions(browser: &Browser) {
@@ -109,7 +110,7 @@ fn hear_questions(browser: &Browser) {
             match event {
                 Event::PageJavascriptDialogOpening(event) => {
                     let question = serde_json::to_value(&event.params).map(|params| crate::pane_link::question(&params)).unwrap_or_default();
-                    asked(|all| all.insert(tab.get_target_id().clone(), Asked { tab: tab.clone(), question, late: false, browser: None }));
+                    asked(|all| all.insert(tab.get_target_id().clone(), Asked { tab: tab.clone(), question, late: false }));
                 }
                 Event::PageJavascriptDialogClosed(_) => {
                     asked(|all| all.remove(tab.get_target_id()));
@@ -217,7 +218,10 @@ fn drop_on_error<T>(state: &PaneState, r: Result<T, String>) -> Result<T, String
     if r.is_err() {
         *ENDPOINT.lock().unwrap_or_else(|e| e.into_inner()) = None;
         if let Ok(mut g) = state.0.lock() {
-            retire(g.take());
+            if !holds_question() {
+                *g = None;
+                asked(HashMap::clear);
+            }
         }
     }
     r
