@@ -126,6 +126,7 @@ export default function BrowserPane({ onClose, onAttach, first, agentUsed }: { o
   const restream = useRef<(() => void) | null>(null);
   const selected = useRef<string | null>(null);
   const newTab = useRef<string | null>(null);
+  const opening = useRef<{ id: Promise<string | void>; sent?: boolean } | null>(null);
   const activeTab = useRef<HTMLButtonElement>(null);
   const [creating, setCreating] = useState(false);
   const imgRef = useRef<HTMLImageElement>(null);
@@ -309,7 +310,9 @@ export default function BrowserPane({ onClose, onAttach, first, agentUsed }: { o
   useEffect(() => {
     if (shot && shot.target === newTab.current) {
       newTab.current = null;
-      addressRef.current?.focus();
+      if (opening.current?.sent) focusPage();
+      else addressRef.current?.focus();
+      opening.current = null;
     }
   }, [shot?.target]);
 
@@ -340,17 +343,21 @@ export default function BrowserPane({ onClose, onAttach, first, agentUsed }: { o
     }
   };
 
-  const createTab = async () => {
+  const createTab = () => {
+    if (creating) return;
     setCreating(true);
-    try {
-      const id = await invoke<string>("pane_new_tab");
-      newTab.current = id;
-      selectTab(id);
-    } catch (e) {
+    addressRef.current?.focus();
+    setAddress("");
+    const tab: NonNullable<typeof opening.current> = opening.current = { id: invoke<string>("pane_new_tab").then(id => {
+      if (opening.current === tab) {
+        newTab.current = id;
+        selectTab(id);
+      }
+      return id;
+    }).catch(e => {
+      if (opening.current === tab) opening.current = null;
       setActError({ message: String(e) });
-    } finally {
-      setCreating(false);
-    }
+    }).finally(() => setCreating(false)) };
   };
 
   const showChoices = (list: unknown) => {
@@ -533,9 +540,9 @@ export default function BrowserPane({ onClose, onAttach, first, agentUsed }: { o
     if (state !== "live") return;
     if (key === "l") addressRef.current?.focus();
     else if (key === "r") loadingHere || void reload();
-    else if (key === "t") void createTab();
+    else if (key === "t") createTab();
     else if (key === "f") setFinding(asked => asked + 1);
-    else if (shot && shot.tabs.length > 1) void closeTab(shot.target);
+    else if (shot && shot.tabs.length > 1 && !opening.current) void closeTab(shot.target);
   };
 
   const onKey = async (e: React.KeyboardEvent) => {
@@ -601,7 +608,7 @@ export default function BrowserPane({ onClose, onAttach, first, agentUsed }: { o
                         ref={active ? activeTab : undefined}
                         aria-pressed={active}
                         title={tab.title ? `${tab.title} · ${tab.url}` : tab.url}
-                        onClick={() => selectTab(tab.id)}
+                        onClick={() => { opening.current = null; selectTab(tab.id); }}
                         className="flex h-full min-w-0 items-center gap-1.5 pl-2 pr-1"
                       >
                         {icons[tab.icon] && <img src={icons[tab.icon]} alt="" className="h-3.5 w-3.5 shrink-0 rounded-sm" />}
@@ -621,7 +628,7 @@ export default function BrowserPane({ onClose, onAttach, first, agentUsed }: { o
                   );
                 })}
               </div>
-              <button className={`${nav} shrink-0`} aria-label="Open new tab" title="Open new tab" disabled={creating} onClick={() => void createTab()}>
+              <button className={`${nav} shrink-0`} aria-label="Open new tab" title="Open new tab" disabled={creating} onClick={createTab}>
                 <IconPlus />
               </button>
             </>
@@ -682,8 +689,13 @@ export default function BrowserPane({ onClose, onAttach, first, agentUsed }: { o
                 e.currentTarget.blur();
                 void start(true);
               } else if (e.key === "Enter" && address.trim()) {
-                void openAddress(address);
-                focusPage();
+                const fresh = opening.current;
+                if (!fresh) {
+                  void openAddress(address);
+                  return focusPage();
+                }
+                fresh.sent = true;
+                void fresh.id.then(id => id && openAddress(address, id));
               }
             }}
             aria-label="Browser address"
@@ -797,7 +809,7 @@ export default function BrowserPane({ onClose, onAttach, first, agentUsed }: { o
         {state === "empty" && (
           <div className="flex h-full flex-col items-center justify-center gap-3 p-8 text-center">
             <p className="text-sm text-[var(--txt)]">No page is open</p>
-            <button disabled={creating} onClick={() => void createTab()} className="rounded-lg border border-[var(--bd)] bg-[var(--panel)] px-3 py-1.5 text-sm text-[var(--txt)] hover:bg-[var(--panel-2)] disabled:opacity-40">
+            <button disabled={creating} onClick={createTab} className="rounded-lg border border-[var(--bd)] bg-[var(--panel)] px-3 py-1.5 text-sm text-[var(--txt)] hover:bg-[var(--panel-2)] disabled:opacity-40">
               New tab
             </button>
           </div>
