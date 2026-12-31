@@ -251,6 +251,12 @@ export default function FindInChat({ container, items, last, base, start, end, o
     const parent = hit?.node.parentElement;
     if (!root || !parent || !root.contains(parent)) return;
     const jumping = jumped.current !== jump.current;
+    const undrawn = jumping ? hit.el.querySelectorAll("[data-undrawn]") : [];
+    if (undrawn.length) {
+      drawNear(undrawn);
+      jump.current++;
+      return look(false);
+    }
     jumped.current = jump.current;
     if (jumping) {
       for (let el: HTMLElement | null = parent; el && el !== root; el = el.parentElement) {
