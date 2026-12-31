@@ -627,8 +627,9 @@ fn read_cli_status(kind: String, alter_profile: Option<crate::profiles::Profile>
     } else {
         let t = profile_output(name, &bin, &["login", "status"], alter_profile).map(|(out, err)| format!("{out}\n{err}")).unwrap_or_default();
         let lower = t.to_lowercase();
-        let signed = lower.contains("logged in").then(|| !lower.contains("not logged in"));
-        let who = t.lines().find(|l| l.to_lowercase().contains("logged in")).unwrap_or("").to_string();
+        let key = lower.contains("api key configured");
+        let signed = (key || lower.contains("logged in")).then(|| key || !lower.contains("not logged in"));
+        let who = if key { Some("Logged in using an API key") } else { t.lines().find(|l| l.to_lowercase().contains("logged in")) }.unwrap_or("").to_string();
         (signed, who, "login")
     };
     CliStatus {
