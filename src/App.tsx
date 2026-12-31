@@ -3041,7 +3041,11 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
             controller.signal.aborted || interruptsRef.current[convId!] || !settings.activeConnectionId) return;
         if (/out of credits/i.test(notice)) return;
         if (!at || (!confirmed && !providerError) || !mayResume(settingsRef.current.resumeAfterLimit, weekly)) return;
-        const retry = opts?.resumed;
+        const planned = opts?.resumed;
+        const later = planned && known && at - planned.scheduledAt > 120000 &&
+          convsRef.current.find(c => c.id === convId)?.messages.slice(priorMessages.length + 1).some(m =>
+            m.role === "tool" ? !m.thought : m.role === "assistant" && m.content && !m.peer && m.content.trim() !== notice);
+        const retry = later ? undefined : planned;
         if (retry && (retry.corrected || !known ||
             lastRequest !== userMsg.createdAt || now - retry.scheduledAt > 60000 ||
             at - retry.scheduledAt > 120000)) return;
