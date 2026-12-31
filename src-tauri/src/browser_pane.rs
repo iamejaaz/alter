@@ -557,8 +557,7 @@ pub async fn pane_type(state: tauri::State<'_, PaneState>, target: String, text:
                     return Ok(Some(list));
                 }
             }
-            let typed = if text.chars().nth(1).is_some() { t.send_character(&text) } else { t.type_str(&text) };
-            typed.map(|_| None).map_err(|e| e.to_string())
+            write(&t, &text).map(|_| None)
         });
         drop_on_error(state, r)
     }).await
@@ -610,35 +609,63 @@ fn mac_edit(key: &str, held: Held) -> Option<String> {
     Some(if held.shift { moved + "AndModifySelection" } else { moved })
 }
 
+fn send_key(tab: &Tab, event: serde_json::Value) -> Result<(), String> {
+    if crate::pane_link::send(tab.get_target_id(), "Input.dispatchKeyEvent", event.clone()) {
+        return Ok(());
+    }
+    let event: Input::DispatchKeyEvent = serde_json::from_value(event).map_err(|e| e.to_string())?;
+    tab.call_method(event).map(|_| ()).map_err(|e| e.to_string())
+}
+
 fn press(tab: &Tab, key: &str, held: Held) -> Result<(), String> {
     let (code, number) = key_code(key).ok_or("unsupported key")?;
-    if held == Held::default() {
-        return tab.press_key(key).map(|_| ()).map_err(|e| e.to_string());
-    }
     let command = if cfg!(target_os = "macos") { 4 } else { 2 };
     let modifiers = u32::from(held.alt) | if held.command { command } else { 0 } | if held.shift { 8 } else { 0 };
-    let text = (key == "Enter" && !held.command).then(|| "\r".to_owned());
-    let commands = if cfg!(target_os = "macos") { mac_edit(key, held).map(|name| vec![name]) } else { None };
-    let send = |kind, text: Option<String>, commands| tab.call_method(Input::DispatchKeyEvent {
-        Type: kind,
-        key: Some(key.to_owned()),
-        code: Some(code.to_owned()),
-        text,
-        windows_virtual_key_code: Some(number),
-        native_virtual_key_code: Some(number),
-        modifiers: Some(modifiers),
-        commands,
-        timestamp: None,
-        unmodified_text: None,
-        key_identifier: None,
-        auto_repeat: None,
-        is_keypad: None,
-        is_system_key: None,
-        location: None,
-    }).map(|_| ()).map_err(|e| e.to_string());
-    let down = if text.is_some() { Input::DispatchKeyEventTypeOption::KeyDown } else { Input::DispatchKeyEventTypeOption::RawKeyDown };
-    send(down, text, commands)?;
-    send(Input::DispatchKeyEventTypeOption::KeyUp, None, None)
+    let event = serde_json::json!({ "type": "keyUp", "key": key, "code": code, "windowsVirtualKeyCode": number, "modifiers": modifiers });
+    let mut down = event.clone();
+    down["type"] = "rawKeyDown".into();
+    if key == "Enter" && !held.command {
+        down["type"] = "keyDown".into();
+        down["text"] = "\r".into();
+    }
+    if cfg!(target_os = "macos") && held != Held::default() {
+        if let Some(name) = mac_edit(key, held) {
+            down["commands"] = serde_json::json!([name]);
+        }
+    }
+    send_key(tab, down)?;
+    send_key(tab, event)
+}
+
+const SIGNS: [(&str, &str, u32); 12] = [
+    (" ", "Space", 32), (";:", "Semicolon", 186), ("=+", "Equal", 187), (",<", "Comma", 188), ("-_", "Minus", 189), (".>", "Period", 190),
+    ("/?", "Slash", 191), ("`~", "Backquote", 192), ("[{", "BracketLeft", 219), ("\\|", "Backslash", 220), ("]}", "BracketRight", 221), ("'\"", "Quote", 222),
+];
+
+fn char_code(typed: char) -> Option<(String, u32)> {
+    if typed.is_ascii_alphabetic() {
+        let letter = typed.to_ascii_uppercase();
+        return Some((format!("Key{letter}"), letter as u32));
+    }
+    if let Some(digit) = typed.to_digit(10).or_else(|| ")!@#$%^&*(".find(typed).map(|at| at as u32)) {
+        return Some((format!("Digit{digit}"), 48 + digit));
+    }
+    SIGNS.iter().find(|(signs, ..)| signs.contains(typed)).map(|(_, code, number)| ((*code).to_owned(), *number))
+}
+
+fn write(tab: &Tab, text: &str) -> Result<(), String> {
+    let mut chars = text.chars();
+    if let (Some(typed), None) = (chars.next(), chars.next()) {
+        if let Some((code, number)) = char_code(typed) {
+            let event = |kind| serde_json::json!({ "type": kind, "key": text, "text": text, "code": code, "windowsVirtualKeyCode": number });
+            send_key(tab, event("keyDown"))?;
+            return send_key(tab, event("keyUp"));
+        }
+    }
+    if crate::pane_link::send(tab.get_target_id(), "Input.insertText", serde_json::json!({ "text": text })) {
+        return Ok(());
+    }
+    tab.send_character(text).map(|_| ()).map_err(|e| e.to_string())
 }
 
 #[tauri::command]
