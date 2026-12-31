@@ -4229,7 +4229,8 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     if (m.role !== "user") return;
     const open = editAt && active.messages[editAt.idx];
     if (editAt?.idx === idx) return focusComposer();
-    if (open && (inputRef.current !== open.content || quote !== (open.quote ?? null) || attachments.length !== (open.attachments?.length ?? 0))) {
+    const files = (list: Attachment[] = []) => JSON.stringify(list.map(a => [a.id, a.comment]));
+    if (open && hasDraft() && (inputRef.current !== open.content || quote !== (open.quote ?? null) || files(attachments) !== files(open.attachments))) {
       const kept = putAside({ input: inputRef.current, attachments, quote, from: active.title });
       if (kept) undo.show({ text: "problem" in kept ? kept.problem : "The edit you were writing is set aside now." });
       if (kept && "problem" in kept) return;
