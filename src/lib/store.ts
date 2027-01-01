@@ -431,6 +431,7 @@ export interface Skill {
   description: string;
   instructions: string;
   off?: boolean;
+  own?: boolean;
 }
 
 export function isLoopbackEndpoint(url: string): boolean {

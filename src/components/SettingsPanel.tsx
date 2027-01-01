@@ -406,6 +406,9 @@ interface Props {
   onImportMemories: (texts: string[]) => void;
   skills: Skill[];
   onSkillsChange: (s: Skill[]) => void;
+  newerSkills: Skill[];
+  skillUpdates: number;
+  onCheckSkills: () => void;
   routines: Routine[];
   routinesInitial?: { id: string };
   onRoutinesChange: (r: Routine[]) => void;
@@ -613,7 +616,7 @@ const nothingSetUp = (conns: Connection[]) => conns.length === 0 || (conns.lengt
   conns[0].baseUrl === DEFAULT_SETTINGS.baseUrl);
 
 export default function SettingsPanel({ connectorProblems, apps, onPluginsChange, plugins, unreadable, applyClosed, openApply, onOpenFolder,
-  connectionDraft, settings, memories, projects, onProjectsChange, onSave, onAccountSwitch, chatOpen, worktrees, theme, setTheme, busyConnections, onDeleteMemory, onAddMemory, onEditMemory, onImportMemories, skills, onSkillsChange, routines, routinesInitial, onRoutinesChange, onRunRoutine, parseRoutine, onClose, tab, setTab, projectsInitialId, onNewChat }: Props) {
+  connectionDraft, settings, memories, projects, onProjectsChange, onSave, onAccountSwitch, chatOpen, worktrees, theme, setTheme, busyConnections, onDeleteMemory, onAddMemory, onEditMemory, onImportMemories, skills, onSkillsChange, newerSkills, skillUpdates, onCheckSkills, routines, routinesInitial, onRoutinesChange, onRunRoutine, parseRoutine, onClose, tab, setTab, projectsInitialId, onNewChat }: Props) {
   const content = useRef<HTMLDivElement>(null);
   const pluginPages = (plugins ?? []).filter((p) => p.page);
   const pagePlugin = pluginPages.find((p) => tab === `plugin:${p.name}`);
@@ -1136,6 +1139,7 @@ export default function SettingsPanel({ connectorProblems, apps, onPluginsChange
                   >
                     <span aria-hidden className="grid h-4 w-4 shrink-0 place-items-center text-[var(--txt-dim)] [&_svg]:h-4 [&_svg]:w-4">{it.icon}</span>
                     {it.label}
+                    {it.id === "skills" && skillUpdates > 0 && <span role="img" aria-label={`${skillUpdates} to update`} className="ml-auto h-1.5 w-1.5 rounded-full bg-[var(--txt)]" />}
                   </button>
                 ))}
               </div>
@@ -1739,7 +1743,7 @@ export default function SettingsPanel({ connectorProblems, apps, onPluginsChange
               </div>
             )}
 
-            <SkillsPage active={tab === "skills"} embedded skills={skills} onChange={onSkillsChange} onBack={onClose} onPlugins={() => setTab("plugins")}
+            <SkillsPage active={tab === "skills"} embedded newer={newerSkills} onCheck={onCheckSkills} skills={skills} onChange={onSkillsChange} onBack={onClose} onPlugins={() => setTab("plugins")}
               off={settings.skillsOff ?? []} onOff={(skillsOff) => void applySettings((s) => ({ ...s, skillsOff }))} />
             <PluginsPage active={tab === "plugins"} onChange={onPluginsChange} onOpenFolder={onOpenFolder}
               hasValues={(plugin) => hasPluginValues(latest.current, plugin)}

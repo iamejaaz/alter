@@ -1,4 +1,5 @@
 import { flushSync } from "react-dom";
+import { isClaudeSkill, newerSkills } from "./lib/skillFile";
 import { reconcileReplay } from "./lib/reconcileReplay";
 import { helpUrl } from "./lib/release";
 import { findTerm, messageSnippet, missingWords } from "./lib/chatSearch";
@@ -450,6 +451,7 @@ import {
   whenLabel,
   limitResetAt,
   remember,
+  slugify,
   PlanItem,
   isGeminiUrl,
   PROVIDER_PRESETS,
@@ -1635,9 +1637,21 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
   useEffect(() => {
     storage.saveProjects(projects);
   }, [projects]);
+  const [skillFiles, setSkillFiles] = useState<SkillFile[]>([]);
   useEffect(() => {
-    void invoke<SkillFile[]>("bridge_set_skills", { skills: skills.filter(s => !s.off) }).then((list) => setOwnSkills(list ?? [])).catch(() => {});
+    void invoke<SkillFile[]>("bridge_set_skills", { skills: skills.filter(s => !s.off) }).then((list) => setSkillFiles(list ?? [])).catch(() => {});
   }, [skills]);
+  const [newer, setNewer] = useState<Skill[]>([]);
+  const [seenSkills, setSeenSkills] = useState(() => localStorage.getItem("alter.seenSkills") ?? "");
+  const updates = newer.filter(s => skills.some(x => x.id === s.id && !x.own));
+  const updatesKey = updates.map(s => `${s.id}:${textHash(s.description + s.instructions)}`).join(" ");
+  const checkSkills = useRef(() => {});
+  checkSkills.current = () => void newerSkills(skills).then(setNewer);
+  useEffect(() => { checkSkills.current(); }, [skills]);
+  useEffect(() => {
+    const timer = window.setInterval(() => checkSkills.current(), 24 * 60 * 60 * 1000);
+    return () => clearInterval(timer);
+  }, []);
   useEffect(() => {
     void invoke("set_agent_env", { setups: agentEnvs(settings.connections) }).catch(() => {});
   }, [settings.connections]);
@@ -5061,6 +5075,17 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
   const [installedSkills, setClaudeSkills] = useState<{ name: string; description: string; project?: boolean; file?: string }[]>([]);
   const claudeSkills = installedSkills.filter((s) => !settings.skillsOff?.includes(s.name));
   const ownClaudeSkills = claudeSkills.filter((s) => !s.project);
+  useEffect(() => {
+    setOwnSkills(skillFiles.map(file => {
+      const from = skills.find(s => s.name === file.name);
+      return { ...file, claude: !!from && isClaudeSkill(from) && ownClaudeSkills.some(s => slugify(s.name) === slugify(from.name)) };
+    }));
+  }, [skillFiles, skills, installedSkills, settings.skillsOff]);
+  useEffect(() => {
+    if (view !== "settings" || settingsTab !== "skills" || !updatesKey) return;
+    remember("alter.seenSkills", updatesKey);
+    setSeenSkills(updatesKey);
+  }, [view, settingsTab, updatesKey]);
   const apiSkills = !isLocalAgentUrl(settings.baseUrl) && !isGeminiUrl(settings.baseUrl) && ["auto", "edits", "ask"].includes(chatMode);
   const apiChat = !isLocalAgentUrl(settings.baseUrl);
   const apiTools = apiSkills && !withoutTools(settings);
@@ -5912,7 +5937,8 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
       </div>}
       <div className="contents" {...(showPalette ? { inert: "" } : {})}>
       <NavigationRail active={view === "settings" ? settingsTab : null} hidden={hideSidebar} waiting={waitingChats} toggle={toggleSidebar} create={startChat}
-        switchChat={() => showCommands(true)} usage={() => setShowUsage("all")} commands={() => showCommands()} settings={openSettings} />
+        switchChat={() => showCommands(true)} usage={() => setShowUsage("all")} commands={() => showCommands()} settings={openSettings}
+        skillUpdates={updatesKey && updatesKey !== seenSkills ? updates.length : 0} />
       <div ref={workspace} className="contents">
       <Sidebar hidden={hideSidebar}
         covered={showPalette}
@@ -7421,6 +7447,9 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
           }
           skills={skills}
           onSkillsChange={setSkills}
+          newerSkills={newer}
+          skillUpdates={updates.length}
+          onCheckSkills={() => checkSkills.current()}
           routines={routines}
           routinesInitial={settingsRoutine}
           onRoutinesChange={setRoutines}

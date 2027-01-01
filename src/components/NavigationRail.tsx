@@ -12,10 +12,11 @@ type Props = {
   switchChat: () => void;
   usage: () => void;
   commands: () => void;
-  settings: (tab: "general" | "routines") => void;
+  settings: (tab: "general" | "routines" | "skills") => void;
+  skillUpdates?: number;
 };
 
-export default function NavigationRail({ active, hidden, waiting, toggle, create, switchChat, usage, commands, settings }: Props) {
+export default function NavigationRail({ active, hidden, waiting, toggle, create, switchChat, usage, commands, settings, skillUpdates }: Props) {
   const section = active === "routines" ? "Routines" : active ? "Settings" : null;
   const item = (label: string, icon: ReactNode, onClick: () => void, shortcut?: string, pressed?: boolean, note?: string) => (
     <button type="button" className={`rail-action ${label === "New chat" ? "rail-main" : ""}`} aria-label={note ? `${label}, ${note}` : label} aria-pressed={pressed} aria-current={label === section ? "page" : undefined} onClick={onClick}>
@@ -37,7 +38,7 @@ export default function NavigationRail({ active, hidden, waiting, toggle, create
       <UpdateButton onSettings={() => settings("general")} />
       {item("Usage", <svg viewBox="0 0 24 24"><path d="M3.5 18a10 10 0 1 1 17 0H3.5ZM12 14l5-6" /><circle cx="12" cy="14" r="1" /></svg>, usage)}
       {item("Command palette", <IconCommand />, commands, shortcutLabel("commands"))}
-      {item("Settings", <IconSettings />, () => settings("general"))}
+      {item("Settings", <IconSettings />, () => settings(skillUpdates ? "skills" : "general"), undefined, undefined, skillUpdates ? `${skillUpdates} skill ${skillUpdates === 1 ? "update" : "updates"}` : undefined)}
     </nav>
   );
 }

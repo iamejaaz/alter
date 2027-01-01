@@ -8,6 +8,7 @@ import { open } from "@tauri-apps/plugin-dialog";
 import { action, cancelAction, field as input, SettingsBack, SettingsHeading } from "./SettingsRow";
 import { Skill, newId, slugify, skillCommands } from "../lib/store";
 import { confirmDialog } from "../lib/confirm";
+import { Found, parseSkillFile, skillFolder, tooBig, withFolder } from "../lib/skillFile";
 import { useEscapeHold } from "../lib/escape";
 import { confirmDiscard, focusItem, heldForm, useHeldForm, useReturnFocus } from "../lib/settingsForm";
 
@@ -20,36 +21,11 @@ interface Props {
   off: string[];
   onOff: (names: string[]) => void;
   embedded?: boolean;
+  newer?: Skill[];
+  onCheck?: () => void;
 }
 
-interface Found {
-  name: string;
-  description: string;
-  instructions: string;
-}
-
-export function parseSkillFile(raw: string, fallbackName: string): Found {
-  raw = raw.replace(/^\uFEFF/, "").replace(/\r\n/g, "\n");
-  const m = raw.match(/^---\n([\s\S]*?)\n---\n?/);
-  const meta = (key: string) => {
-    const line = m?.[1].match(new RegExp(`^${key}:\\s*(.*(?:\\n[ \\t]+.*)*)`, "m"))?.[1] ?? "";
-    return line
-      .replace(/^[>|][-+]?\s*\n?/, "")
-      .replace(/\n\s+/g, " ")
-      .trim()
-      .replace(/^(['"])([\s\S]*)\1$/, "$2");
-  };
-  return {
-    name: meta("name") || fallbackName,
-    description: meta("description"),
-    instructions: (m ? raw.slice(m[0].length) : raw).trim(),
-  };
-}
-
-const withFolder = (skill: Found, dir: string): Found =>
-  skill.instructions ? { ...skill, instructions: `This skill's folder: ${dir}\n\n${skill.instructions}` } : skill;
-
-export default function SkillsPage({ active, skills, onChange, onBack, onPlugins, off, onOff, embedded }: Props) {
+export default function SkillsPage({ active, skills, onChange, onBack, onPlugins, off, onOff, embedded, newer = [], onCheck }: Props) {
   const [kept] = useState(() => heldForm<{ editing: string; now: Found; start: Found }>("skill"));
   const [editing, setEditing] = useState<string | null | "new">(kept?.editing ?? null);
   useEscapeHold(active && editing !== null, () => void leave());
@@ -68,6 +44,9 @@ export default function SkillsPage({ active, skills, onChange, onBack, onPlugins
 
   const [scanning, setScanning] = useState(false);
   const [fromPlugins, setFromPlugins] = useState(0);
+  const check = useRef(onCheck);
+  check.current = onCheck;
+  useEffect(() => { if (active) check.current?.(); }, [active]);
   useEffect(() => {
     if (!active) return;
     void invoke<{ skills: string[] }[]>("plugin_list").then((list) => setFromPlugins(list.reduce((n, p) => n + p.skills.length, 0))).catch(() => {});
@@ -87,7 +66,6 @@ export default function SkillsPage({ active, skills, onChange, onBack, onPlugins
     return fresh.length;
   };
 
-  const tooBig = (raw: string) => raw.length > 30_000 && raw.endsWith("\n[truncated]");
   const scanClaudeCode = async () => {
     setNote(null);
     setScanning(true);
@@ -159,6 +137,7 @@ export default function SkillsPage({ active, skills, onChange, onBack, onPlugins
     if (duplicate || !name.trim() || !instructions.trim()) return;
     const id = editing && editing !== "new" ? editing : newId();
     const skill: Skill = { ...skills.find((s) => s.id === id), id, name: name.trim(), description: description.trim(), instructions: instructions.trim() };
+    if (dirty && skillFolder(skill)) skill.own = true;
     onChange(skills.some((s) => s.id === id) ? skills.map((s) => (s.id === id ? skill : s)) : [...skills, skill]);
     setEditing(null);
   };
@@ -169,6 +148,15 @@ export default function SkillsPage({ active, skills, onChange, onBack, onPlugins
       focusItem(skills[skills.indexOf(s) + 1]?.id);
     }
   };
+
+  const update = (list: Skill[]) => {
+    onChange(skills.map((s) => {
+      const next = list.find((x) => x.id === s.id);
+      return next ? { ...s, description: next.description, instructions: next.instructions, own: undefined } : s;
+    }));
+    setNote(`Updated ${list.length} ${list.length === 1 ? "skill" : "skills"}.`);
+  };
+  const ready = newer.filter((x) => !skills.find((s) => s.id === x.id)?.own);
 
   const form = editing !== null;
 
@@ -189,7 +177,7 @@ export default function SkillsPage({ active, skills, onChange, onBack, onPlugins
           <p className="mt-0.5 text-[0.8125rem] leading-snug text-[var(--txt-dim)]">
             Copy the skills Claude Code has on this computer, or pick a SKILL.md file.
           </p>
-          {note && <p className={`mt-1 text-xs ${/^(Imported|Found)/.test(note) ? "text-[var(--txt-dim)]" : "text-[var(--danger)]"}`}>{note}</p>}
+          {note && <p className={`mt-1 text-xs ${/^(Imported|Updated)/.test(note) ? "text-[var(--txt-dim)]" : "text-[var(--danger)]"}`}>{note}</p>}
         </div>
         <div className="flex flex-wrap gap-2">
           <button onClick={() => void scanClaudeCode().finally(() => setScanning(false))} disabled={scanning} className={`${action} disabled:opacity-60`}>
@@ -200,6 +188,15 @@ export default function SkillsPage({ active, skills, onChange, onBack, onPlugins
           </button>
         </div>
       </div>
+      {ready.length > 0 && (
+        <div className="flex items-center gap-3 border-b border-[var(--bd-soft)] py-4">
+          <div className="min-w-0 flex-1">
+            <p className="text-sm text-[var(--txt)]">{ready.length} {ready.length === 1 ? "skill has" : "skills have"} a newer version</p>
+            <p className="mt-0.5 text-[0.8125rem] leading-snug text-[var(--txt-dim)]">The copy in Alter differs from the original file: {ready.map((s) => s.name).join(", ")}.</p>
+          </div>
+          <button onClick={() => update(ready)} className={`${action} shrink-0 bg-[var(--panel-2)]`}>{ready.length === 1 ? "Update" : "Update all"}</button>
+        </div>
+      )}
       {fromPlugins > 0 && (
         <p className="border-b border-[var(--bd-soft)] py-3 text-[0.8125rem] text-[var(--txt-dim)]">
           {fromPlugins} {fromPlugins === 1 ? "skill comes" : "skills come"} from plugins. {onPlugins && <button onClick={onPlugins} className="text-[var(--txt)] underline">Open Plugins</button>}
@@ -210,8 +207,12 @@ export default function SkillsPage({ active, skills, onChange, onBack, onPlugins
         <div key={s.id} className="flex items-center gap-3 border-b border-[var(--bd-soft)] py-3 last:border-b-0">
           <button data-item={s.id} onClick={() => openEdit(s)} className="min-w-0 flex-1 text-left">
             <p className="truncate text-sm text-[var(--txt)]">{s.name}{commands[i] !== slugify(s.name) && <span className="ml-2 text-xs text-[var(--txt-dim)]">/{commands[i]}</span>}</p>
+            {s.own && newer.some((x) => x.id === s.id) && <p className="mt-0.5 text-xs text-[var(--txt-dim)]">You changed this copy. Update replaces your changes.</p>}
             {s.description && <p className="mt-0.5 line-clamp-2 text-[0.8125rem] leading-snug text-[var(--txt-dim)]">{s.description}</p>}
           </button>
+          {newer.some((x) => x.id === s.id) && <button aria-label={`Update ${s.name}`} onClick={() => update(newer.filter((x) => x.id === s.id))} className="min-h-7 shrink-0 rounded-md px-2 py-0.5 text-[0.8125rem] text-[var(--txt)] hover:bg-[var(--panel-2)]">
+            Update
+          </button>}
           <button onClick={() => openEdit(s)} className="min-h-7 shrink-0 rounded-md px-2 py-0.5 text-[0.8125rem] text-[var(--txt-dim)] hover:bg-[var(--panel-2)] hover:text-[var(--txt)]">
             Edit
           </button>
@@ -263,7 +264,7 @@ export default function SkillsPage({ active, skills, onChange, onBack, onPlugins
         <div className="px-5 pt-4">
           <h2 className="text-sm font-semibold text-[var(--txt)]">Import from Claude Code</h2>
           <p className="mt-0.5 text-[0.8125rem] text-[var(--txt-dim)]">
-            {found.length ? "These are copies. The originals in Claude Code stay as they are." : "Claude Code has no skills on this computer yet."}
+            {found.length ? "These are copies. Alter tells you when an original changes." : "Claude Code has no skills on this computer yet."}
           </p>
         </div>
         <div className="min-h-0 flex-1 overflow-y-auto px-5 py-3">
