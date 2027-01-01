@@ -35,7 +35,7 @@ import AgentVersions from "./AgentVersions";
 import ProjectsEditor from "./ProjectsEditor";
 import Switch from "./Switch";
 import { confirmDialog, stopsText } from "../lib/confirm";
-import { keepAllLive } from "../lib/liveText";
+import { confirmStop, forceUpdate } from "../lib/forceUpdate";
 import type { Apps } from "../lib/apps";
 import { focusNear } from "../lib/focusNear";
 import { composing, useEscapeHold } from "../lib/escape";
@@ -718,13 +718,11 @@ export default function SettingsPanel({ connectorProblems, apps, onPluginsChange
   };
   const updateLabel = phaseLabels[updatePhase] || (updating ? "Checking…" : "");
   const forceReady = updatePhase === "ready";
-  const forceUpdate = async () => {
-    if (!await confirmDialog("Stop all running chats, background tasks and terminal programs to update Alter now? Unfinished work may be lost. Cancel to keep waiting.", { confirmLabel: "Stop and update", destructive: true })) return;
+  const stopAndUpdate = async () => {
+    if (!await confirmStop()) return;
     setUpdating(true);
     try {
-      keepAllLive();
-      await storage.saveBeforeRestart();
-      await invoke("force_update");
+      await forceUpdate();
     } catch (e) {
       setUpdateNote({ ok: false, text: e instanceof Error ? e.message : String(e) });
     } finally {
@@ -1187,7 +1185,7 @@ export default function SettingsPanel({ connectorProblems, apps, onPluginsChange
                       </>
                     }
                     control={
-                      <button onClick={() => void (forceReady ? forceUpdate() : runUpdate())} disabled={updating || (!forceReady && !!updateLabel)} className={`${action} disabled:opacity-60`}>
+                      <button onClick={() => void (forceReady ? stopAndUpdate() : runUpdate())} disabled={updating || (!forceReady && !!updateLabel)} className={`${action} disabled:opacity-60`}>
                         {forceReady ? "Force update" : updateLabel || (version.releases ? "Check for updates" : "Update")}
                       </button>
                     }

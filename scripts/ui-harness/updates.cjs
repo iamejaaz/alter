@@ -54,11 +54,13 @@ const assert = require("node:assert/strict");
           return;
         }
         if (cmd === "plugin:event|listen" && args.event === "alter://update") {
-          window.statusUpdate = (phase, text) => callbacks.get(args.handler)({ payload: { phase, text } });
+          (window.updateHandlers ??= []).push(args.handler);
+          window.statusUpdate = (phase, text, version) => window.updateHandlers.forEach(id => callbacks.get(id)?.({ payload: { phase, text, version } }));
         }
+        if (cmd === "update_status" && window.updateBusy !== undefined) return { phase: "idle", text: "", version: "0.2.10", busy: window.updateBusy };
         if (cmd === "force_update") return;
         if (cmd === "update_now") {
-          window.statusUpdate("downloading", "Downloading the update.");
+          window.statusUpdate("downloading", "Downloading the update.", window.updateBusy === undefined ? "" : "0.2.10");
           return "Checking for a new version.";
         }
       `);
@@ -75,6 +77,39 @@ const assert = require("node:assert/strict");
       await button("Settings").click();
       await page.getByText("Update Alter", { exact: true }).waitFor();
     };
+    await page.goto(server.resolvedUrls.local[0] + "?signed");
+    await button("Settings").waitFor();
+    const rail = page.locator(".rail-update");
+    const ran = cmd => page.evaluate(name => window.__HARNESS_LOG__.filter(c => c === name).length, cmd);
+    const choices = () => page.locator(".alter-choice-menu [role=option]").evaluateAll(rows => rows.map(row => row.getAttribute("aria-label") || row.textContent));
+    assert.equal(await rail.count(), 0);
+    await page.evaluate(() => { window.updateBusy = false; window.statusUpdate("idle", "Alter 0.2.10 is ready.", "0.2.10"); });
+    await rail.click();
+    assert.deepEqual(await choices(), ["Update and restart", "Update settings"]);
+    await page.keyboard.press("Escape");
+    await page.evaluate(() => { window.updateBusy = true; });
+    await page.waitForTimeout(3200);
+    await rail.click();
+    assert.deepEqual(await choices(), ["Update now", "Update when work finishes", "Update settings"]);
+    if (process.env.ALTER_UPDATE_SHOT) await page.screenshot({ path: process.env.ALTER_UPDATE_SHOT });
+    await page.getByRole("option", { name: "Update when work finishes" }).click();
+    await page.waitForFunction(() => window.__HARNESS_LOG__.includes("update_now"));
+    await page.evaluate(() => window.statusUpdate("ready", "Waiting for work.", "0.2.10"));
+    await page.waitForTimeout(200);
+    assert.equal(await ran("force_update"), 0);
+    await rail.click();
+    assert.deepEqual(await choices(), ["Update now", "Waiting for work to finish", "Update settings"]);
+    await page.getByRole("option", { name: "Update now" }).click();
+    await button("Cancel").click();
+    assert.equal(await ran("force_update"), 0);
+    await page.evaluate(() => window.statusUpdate("idle", "Alter 0.2.10 is available.", "0.2.10"));
+    await rail.click();
+    await page.getByRole("option", { name: "Update now" }).click();
+    await button("Stop and update").click();
+    await button("Downloading…").waitFor();
+    assert.equal(await ran("force_update"), 0);
+    await page.evaluate(() => window.statusUpdate("ready", "Waiting for work.", "0.2.10"));
+    await page.waitForFunction(() => window.__HARNESS_LOG__.includes("force_update"));
     await open("signed");
     assert.equal(await toggle.getAttribute("aria-checked"), "true");
     await toggle.click();

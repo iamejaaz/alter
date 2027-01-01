@@ -70,9 +70,9 @@ fn status(app: &AppHandle, phase: &'static str, text: &str) {
 }
 
 #[tauri::command]
-pub fn update_status() -> serde_json::Value {
+pub fn update_status(app: AppHandle) -> serde_json::Value {
     let (phase, text) = LAST.lock().unwrap_or_else(|e| e.into_inner()).clone();
-    serde_json::json!({ "phase": phase, "text": text, "version": available() })
+    serde_json::json!({ "phase": phase, "text": text, "version": available(), "busy": restart_blocked(&app) })
 }
 
 pub fn busy(app: &AppHandle) -> bool {

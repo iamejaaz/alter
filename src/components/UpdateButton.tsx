@@ -1,15 +1,21 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
+import { confirmStop, forceUpdate } from "../lib/forceUpdate";
 import { checkRelease } from "../lib/release";
+import ActionMenu from "./ActionMenu";
 
-type Status = { phase?: string; text: string; version?: string };
+type Status = { phase?: string; text: string; version?: string; busy?: boolean };
 
-const labels: Record<string, string> = { checking: "Checking…", building: "Building…", downloading: "Downloading…", installing: "Installing…", ready: "Update waiting", error: "Update failed", retry: "Retry update" };
+const labels: Record<string, string> = { checking: "Checking…", building: "Building…", downloading: "Downloading…", installing: "Installing…", ready: "Updates when work finishes", error: "Update failed", retry: "Update failed" };
 
 export default function UpdateButton({ onSettings }: { onSettings: () => void }) {
   const [status, setStatus] = useState<Status>({ text: "" });
+  const [busy, setBusy] = useState(false);
   const [release, setRelease] = useState("");
+  const now = useRef(false);
+  const phase = status.phase ?? "";
+  const shown = !!status.version;
   useEffect(() => {
     let gone = false;
     let received = false;
@@ -38,23 +44,48 @@ export default function UpdateButton({ onSettings }: { onSettings: () => void })
       clearInterval(timer);
     };
   }, []);
+  useEffect(() => {
+    if (!shown) return;
+    const read = () => void invoke<Status>("update_status").then(current => setBusy(!!current.busy)).catch(() => {});
+    read();
+    const timer = window.setInterval(read, 3000);
+    return () => clearInterval(timer);
+  }, [shown]);
+  useEffect(() => {
+    if (["idle", "error", "retry"].includes(phase)) now.current = false;
+    if (phase !== "ready" || !now.current) return;
+    now.current = false;
+    void forceUpdate().catch(() => {});
+  }, [phase]);
   if (!status.version && !release) return null;
-  const working = ["checking", "building", "downloading", "installing"].includes(status.phase ?? "");
-  const label = labels[status.phase ?? ""] ?? "Update";
+  const working = ["checking", "building", "downloading", "installing"].includes(phase);
+  const label = labels[phase] ?? "Update available";
+  const version = status.version || release;
+  const inner = <>
+    <svg viewBox="0 0 24 24" className={working ? "animate-pulse" : undefined}><path d="M12 4v11m-5-5 5 5 5-5M5 20h14" /></svg>
+    <span className="rail-hint" aria-hidden>{label}<span className="text-[var(--txt-dim)]">Alter {version}</span></span>
+  </>;
+  if (working) return <button type="button" aria-label={label} aria-disabled className="rail-action rail-update">{inner}</button>;
+  if (!status.version) return <button type="button" aria-label={label} onClick={onSettings} className="rail-action rail-update">{inner}</button>;
+  const waiting = phase === "ready";
+  const pick = async (value: string) => {
+    if (value === "settings") return onSettings();
+    const current = await invoke<Status>("update_status").catch(() => status);
+    if (value === "now" && current.busy) {
+      if (!await confirmStop()) return;
+      if (waiting) return forceUpdate().catch(() => {});
+      now.current = true;
+    }
+    await invoke("update_now");
+  };
   return (
-    <button
-      type="button"
-      aria-label={label}
-      aria-disabled={working}
-      onClick={() => {
-        if (working) return;
-        if (release || ["ready", "error"].includes(status.phase ?? "")) onSettings();
-        else void invoke("update_now");
-      }}
-      className="rail-action rail-update"
-    >
-      <svg viewBox="0 0 24 24" className={working ? "animate-pulse" : undefined}><path d="M12 4v11m-5-5 5 5 5-5M5 20h14" /></svg>
-      <span className="rail-hint" aria-hidden>{label}<span className="text-[var(--txt-dim)]">Alter {status.version || release}</span></span>
-    </button>
+    <ActionMenu label={label} className="rail-action rail-update" onPick={value => void pick(value)}
+      options={[
+        { value: "now", label: busy ? "Update now" : "Update and restart", description: busy ? "Stops the work that is running" : `Alter ${version}. Your chats stay` },
+        ...(busy || waiting ? [{ value: "later", label: waiting ? "Waiting for work to finish" : "Update when work finishes", description: waiting ? "Alter then restarts by itself" : "Alter restarts by itself", disabled: waiting }] : []),
+        { value: "settings", label: "Update settings" },
+      ]}>
+      {inner}
+    </ActionMenu>
   );
 }
