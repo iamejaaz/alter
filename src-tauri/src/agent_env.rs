@@ -15,7 +15,7 @@ pub struct Setup {
 
 static SETUPS: Mutex<Vec<Setup>> = Mutex::new(Vec::new());
 
-const RESERVED: [&str; 8] = ["PATH", "HOME", "USERPROFILE", "CLAUDE_CONFIG_DIR", "CODEX_HOME", "GIT_", "DYLD_", "LD_"];
+const RESERVED: [&str; 9] = ["PATH", "HOME", "USERPROFILE", "CLAUDE_CONFIG_DIR", "CLAUDE_CODE_REMOTE_MEMORY_DIR", "CODEX_HOME", "GIT_", "DYLD_", "LD_"];
 
 fn reserved(name: &str) -> bool {
     let name = name.to_ascii_uppercase();
