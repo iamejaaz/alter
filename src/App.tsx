@@ -1,5 +1,5 @@
 import { flushSync } from "react-dom";
-import { isClaudeSkill, newerSkills } from "./lib/skillFile";
+import { checkSkills, offered, type SkillCheck } from "./lib/skillFile";
 import { reconcileReplay } from "./lib/reconcileReplay";
 import { helpUrl } from "./lib/release";
 import { findTerm, messageSnippet, missingWords } from "./lib/chatSearch";
@@ -1641,16 +1641,30 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
   useEffect(() => {
     void invoke<SkillFile[]>("bridge_set_skills", { skills: skills.filter(s => !s.off) }).then((list) => setSkillFiles(list ?? [])).catch(() => {});
   }, [skills]);
-  const [newer, setNewer] = useState<Skill[]>([]);
+  const [skillsRev, setSkillsRev] = useState(0);
+  const [skillChecks, setSkillChecks] = useState<SkillCheck[]>([]);
   const [seenSkills, setSeenSkills] = useState(() => localStorage.getItem("alter.seenSkills") ?? "");
-  const updates = newer.filter(s => skills.some(x => x.id === s.id && !x.own));
-  const updatesKey = updates.map(s => `${s.id}:${textHash(s.description + s.instructions)}`).join(" ");
-  const checkSkills = useRef(() => {});
-  checkSkills.current = () => void newerSkills(skills).then(setNewer);
-  useEffect(() => { checkSkills.current(); }, [skills]);
+  const updates = skillChecks.filter(x => offered(x) && skills.some(s => s.id === x.skill.id));
+  const updatesKey = updates.map(x => `${x.skill.id}:${x.skill.source?.text}`).join(" ");
+  const skillCheck = useRef({ run: 0, at: 0, now: () => {} });
+  skillCheck.current.now = () => {
+    const run = ++skillCheck.current.run;
+    skillCheck.current.at = Date.now();
+    void checkSkills(skills).then(list => { if (run === skillCheck.current.run) setSkillChecks(list); }).catch(() => {});
+  };
+  useEffect(() => { skillCheck.current.now(); }, [skills]);
+  const recheckSkills = () => {
+    skillCheck.current.now();
+    setSkillsRev(n => n + 1);
+  };
   useEffect(() => {
-    const timer = window.setInterval(() => checkSkills.current(), 24 * 60 * 60 * 1000);
-    return () => clearInterval(timer);
+    const daily = () => { if (Date.now() - skillCheck.current.at > 24 * 60 * 60 * 1000) recheckSkills(); };
+    const timer = window.setInterval(daily, 60 * 60 * 1000);
+    window.addEventListener("focus", daily);
+    return () => {
+      clearInterval(timer);
+      window.removeEventListener("focus", daily);
+    };
   }, []);
   useEffect(() => {
     void invoke("set_agent_env", { setups: agentEnvs(settings.connections) }).catch(() => {});
@@ -1658,7 +1672,6 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
   useEffect(() => {
     void invoke("set_skills_off", { names: settings.skillsOff ?? [] }).catch(() => {});
   }, [settings.skillsOff]);
-  const [skillsRev, setSkillsRev] = useState(0);
   const [plugins, setPlugins] = useState<Plugin[] | null>(null);
   const [unreadable, setUnreadable] = useState<string[]>([]);
   useEffect(() => {
@@ -5077,10 +5090,10 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
   const ownClaudeSkills = claudeSkills.filter((s) => !s.project);
   useEffect(() => {
     setOwnSkills(skillFiles.map(file => {
-      const from = skills.find(s => s.name === file.name);
-      return { ...file, claude: !!from && isClaudeSkill(from) && ownClaudeSkills.some(s => slugify(s.name) === slugify(from.name)) };
+      const check = skillChecks.find(x => x.skill.name === file.name);
+      return { ...file, claude: !!check?.known && ["same", "newer"].includes(check.kind) && ownClaudeSkills.some(s => slugify(s.name) === slugify(check.skill.source?.name ?? "")) };
     }));
-  }, [skillFiles, skills, installedSkills, settings.skillsOff]);
+  }, [skillFiles, skillChecks, installedSkills, settings.skillsOff]);
   useEffect(() => {
     if (view !== "settings" || settingsTab !== "skills" || !updatesKey) return;
     remember("alter.seenSkills", updatesKey);
@@ -7447,9 +7460,9 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
           }
           skills={skills}
           onSkillsChange={setSkills}
-          newerSkills={newer}
+          skillChecks={skillChecks}
           skillUpdates={updates.length}
-          onCheckSkills={() => checkSkills.current()}
+          onCheckSkills={recheckSkills}
           routines={routines}
           routinesInitial={settingsRoutine}
           onRoutinesChange={setRoutines}

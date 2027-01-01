@@ -1,3 +1,4 @@
+import type { SkillCheck } from "../lib/skillFile";
 import { checkRelease, helpUrl, problemUrl } from "../lib/release";
 import PanelClose from "./PanelClose";
 import TextSize from "./TextSize";
@@ -406,7 +407,7 @@ interface Props {
   onImportMemories: (texts: string[]) => void;
   skills: Skill[];
   onSkillsChange: (s: Skill[]) => void;
-  newerSkills: Skill[];
+  skillChecks: SkillCheck[];
   skillUpdates: number;
   onCheckSkills: () => void;
   routines: Routine[];
@@ -616,7 +617,7 @@ const nothingSetUp = (conns: Connection[]) => conns.length === 0 || (conns.lengt
   conns[0].baseUrl === DEFAULT_SETTINGS.baseUrl);
 
 export default function SettingsPanel({ connectorProblems, apps, onPluginsChange, plugins, unreadable, applyClosed, openApply, onOpenFolder,
-  connectionDraft, settings, memories, projects, onProjectsChange, onSave, onAccountSwitch, chatOpen, worktrees, theme, setTheme, busyConnections, onDeleteMemory, onAddMemory, onEditMemory, onImportMemories, skills, onSkillsChange, newerSkills, skillUpdates, onCheckSkills, routines, routinesInitial, onRoutinesChange, onRunRoutine, parseRoutine, onClose, tab, setTab, projectsInitialId, onNewChat }: Props) {
+  connectionDraft, settings, memories, projects, onProjectsChange, onSave, onAccountSwitch, chatOpen, worktrees, theme, setTheme, busyConnections, onDeleteMemory, onAddMemory, onEditMemory, onImportMemories, skills, onSkillsChange, skillChecks, skillUpdates, onCheckSkills, routines, routinesInitial, onRoutinesChange, onRunRoutine, parseRoutine, onClose, tab, setTab, projectsInitialId, onNewChat }: Props) {
   const content = useRef<HTMLDivElement>(null);
   const pluginPages = (plugins ?? []).filter((p) => p.page);
   const pagePlugin = pluginPages.find((p) => tab === `plugin:${p.name}`);
@@ -1743,7 +1744,7 @@ export default function SettingsPanel({ connectorProblems, apps, onPluginsChange
               </div>
             )}
 
-            <SkillsPage active={tab === "skills"} embedded newer={newerSkills} onCheck={onCheckSkills} skills={skills} onChange={onSkillsChange} onBack={onClose} onPlugins={() => setTab("plugins")}
+            <SkillsPage active={tab === "skills"} embedded checks={skillChecks} onCheck={onCheckSkills} skills={skills} onChange={onSkillsChange} onBack={onClose} onPlugins={() => setTab("plugins")}
               off={settings.skillsOff ?? []} onOff={(skillsOff) => void applySettings((s) => ({ ...s, skillsOff }))} />
             <PluginsPage active={tab === "plugins"} onChange={onPluginsChange} onOpenFolder={onOpenFolder}
               hasValues={(plugin) => hasPluginValues(latest.current, plugin)}

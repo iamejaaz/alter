@@ -8,7 +8,7 @@ import { open } from "@tauri-apps/plugin-dialog";
 import { action, cancelAction, field as input, SettingsBack, SettingsHeading } from "./SettingsRow";
 import { Skill, newId, slugify, skillCommands } from "../lib/store";
 import { confirmDialog } from "../lib/confirm";
-import { Found, parseSkillFile, skillFolder, tooBig, withFolder } from "../lib/skillFile";
+import { Found, SkillCheck, fromFile, offered, parseSkillFile, skillFolder, sourceOf, tooBig } from "../lib/skillFile";
 import { useEscapeHold } from "../lib/escape";
 import { confirmDiscard, focusItem, heldForm, useHeldForm, useReturnFocus } from "../lib/settingsForm";
 
@@ -21,11 +21,11 @@ interface Props {
   off: string[];
   onOff: (names: string[]) => void;
   embedded?: boolean;
-  newer?: Skill[];
+  checks?: SkillCheck[];
   onCheck?: () => void;
 }
 
-export default function SkillsPage({ active, skills, onChange, onBack, onPlugins, off, onOff, embedded, newer = [], onCheck }: Props) {
+export default function SkillsPage({ active, skills, onChange, onBack, onPlugins, off, onOff, embedded, checks = [], onCheck }: Props) {
   const [kept] = useState(() => heldForm<{ editing: string; now: Found; start: Found }>("skill"));
   const [editing, setEditing] = useState<string | null | "new">(kept?.editing ?? null);
   useEscapeHold(active && editing !== null, () => void leave());
@@ -82,9 +82,11 @@ export default function SkillsPage({ active, skills, onChange, onBack, onPlugins
             big.push(folder);
             continue;
           }
-          const skill = withFolder(parseSkillFile(raw, folder), await join(dir, folder));
+          const file = await join(dir, folder, "SKILL.md");
+          const skill = fromFile(parseSkillFile(raw, folder), file);
+          const source = sourceOf(skill, file);
           const taken = out.some((f) => slugify(f.name) === slugify(skill.name));
-          out.push(taken ? { ...skill, name: `${skill.name} (${folder})` } : skill);
+          out.push({ ...skill, source, name: taken ? `${skill.name} (${folder})` : skill.name });
         } catch {}
       }
       setFound(out);
@@ -106,7 +108,7 @@ export default function SkillsPage({ active, skills, onChange, onBack, onPlugins
       const base = parts[parts.length - 1].replace(/\.[^.]+$/, "");
       const named = /^skill$/i.test(base);
       const parsed = parseSkillFile(raw, named ? parts[parts.length - 2] ?? base : base);
-      const skill = named ? withFolder(parsed, path.slice(0, -parts[parts.length - 1].length - 1)) : parsed;
+      const skill = { ...fromFile(parsed, path), source: sourceOf(fromFile(parsed, path), path) };
       if (!skill.instructions) return setNote("That file is empty.");
       if (has(skill.name)) return setNote(`A skill named "${skill.name}" already exists.`);
       add([skill]);
@@ -137,7 +139,8 @@ export default function SkillsPage({ active, skills, onChange, onBack, onPlugins
     if (duplicate || !name.trim() || !instructions.trim()) return;
     const id = editing && editing !== "new" ? editing : newId();
     const skill: Skill = { ...skills.find((s) => s.id === id), id, name: name.trim(), description: description.trim(), instructions: instructions.trim() };
-    if (dirty && skillFolder(skill)) skill.own = true;
+    const dir = skillFolder(start as Skill);
+    if (dir && !skill.source) skill.source = sourceOf(start, `${dir}${dir.includes("\\") ? "\\" : "/"}SKILL.md`);
     onChange(skills.some((s) => s.id === id) ? skills.map((s) => (s.id === id ? skill : s)) : [...skills, skill]);
     setEditing(null);
   };
@@ -152,11 +155,17 @@ export default function SkillsPage({ active, skills, onChange, onBack, onPlugins
   const update = (list: Skill[]) => {
     onChange(skills.map((s) => {
       const next = list.find((x) => x.id === s.id);
-      return next ? { ...s, description: next.description, instructions: next.instructions, own: undefined } : s;
+      return next ? { ...s, description: next.description, instructions: next.instructions, source: next.source } : s;
     }));
     setNote(`Updated ${list.length} ${list.length === 1 ? "skill" : "skills"}.`);
+    focusItem(list[0]?.id);
   };
-  const ready = newer.filter((x) => !skills.find((s) => s.id === x.id)?.own);
+  const ready = checks.filter(offered);
+  const unsure = ready.some((x) => x.kind === "differs");
+  const ask = async (list: SkillCheck[], text: string) => {
+    if (list.every((x) => x.kind === "newer") || await confirmDialog(text, { confirmLabel: "Update" })) update(list.map((x) => x.skill));
+  };
+  const changed = (s: Skill) => checks.find((x) => x.skill.id === s.id && x.kind !== "same");
 
   const form = editing !== null;
 
@@ -177,7 +186,7 @@ export default function SkillsPage({ active, skills, onChange, onBack, onPlugins
           <p className="mt-0.5 text-[0.8125rem] leading-snug text-[var(--txt-dim)]">
             Copy the skills Claude Code has on this computer, or pick a SKILL.md file.
           </p>
-          {note && <p className={`mt-1 text-xs ${/^(Imported|Updated)/.test(note) ? "text-[var(--txt-dim)]" : "text-[var(--danger)]"}`}>{note}</p>}
+          {note && <p role="status" className={`mt-1 text-xs ${/^(Imported|Updated)/.test(note) ? "text-[var(--txt-dim)]" : "text-[var(--danger)]"}`}>{note}</p>}
         </div>
         <div className="flex flex-wrap gap-2">
           <button onClick={() => void scanClaudeCode().finally(() => setScanning(false))} disabled={scanning} className={`${action} disabled:opacity-60`}>
@@ -191,10 +200,10 @@ export default function SkillsPage({ active, skills, onChange, onBack, onPlugins
       {ready.length > 0 && (
         <div className="flex items-center gap-3 border-b border-[var(--bd-soft)] py-4">
           <div className="min-w-0 flex-1">
-            <p className="text-sm text-[var(--txt)]">{ready.length} {ready.length === 1 ? "skill has" : "skills have"} a newer version</p>
-            <p className="mt-0.5 text-[0.8125rem] leading-snug text-[var(--txt-dim)]">The copy in Alter differs from the original file: {ready.map((s) => s.name).join(", ")}.</p>
+            <p className="text-sm text-[var(--txt)]">{ready.length} {ready.length === 1 ? "skill differs" : "skills differ"} from the original</p>
+            <p className="mt-0.5 text-[0.8125rem] leading-snug text-[var(--txt-dim)]">Update takes the newest text of {ready.map((x) => x.skill.name).join(", ")}.{unsure ? " If you changed one of them in Alter, that change is replaced." : ""}</p>
           </div>
-          <button onClick={() => update(ready)} className={`${action} shrink-0 bg-[var(--panel-2)]`}>{ready.length === 1 ? "Update" : "Update all"}</button>
+          <button onClick={() => void ask(ready, `Replace ${ready.length === 1 ? "this copy" : `these ${ready.length} copies`} with the original? Changes you made to them in Alter are lost.`)} className={`${action} shrink-0 bg-[var(--panel-2)]`}>{ready.length === 1 ? "Update" : "Update all"}</button>
         </div>
       )}
       {fromPlugins > 0 && (
@@ -207,10 +216,10 @@ export default function SkillsPage({ active, skills, onChange, onBack, onPlugins
         <div key={s.id} className="flex items-center gap-3 border-b border-[var(--bd-soft)] py-3 last:border-b-0">
           <button data-item={s.id} onClick={() => openEdit(s)} className="min-w-0 flex-1 text-left">
             <p className="truncate text-sm text-[var(--txt)]">{s.name}{commands[i] !== slugify(s.name) && <span className="ml-2 text-xs text-[var(--txt-dim)]">/{commands[i]}</span>}</p>
-            {s.own && newer.some((x) => x.id === s.id) && <p className="mt-0.5 text-xs text-[var(--txt-dim)]">You changed this copy. Update replaces your changes.</p>}
+            {["edited", "match"].includes(changed(s)?.kind ?? "") && <p className="mt-0.5 text-xs text-[var(--txt-dim)]">{changed(s)!.kind === "edited" ? "The original changed, and you changed this copy. Update replaces your changes." : "Claude Code has a skill with this name and other text. Update replaces this copy with it."}</p>}
             {s.description && <p className="mt-0.5 line-clamp-2 text-[0.8125rem] leading-snug text-[var(--txt-dim)]">{s.description}</p>}
           </button>
-          {newer.some((x) => x.id === s.id) && <button aria-label={`Update ${s.name}`} onClick={() => update(newer.filter((x) => x.id === s.id))} className="min-h-7 shrink-0 rounded-md px-2 py-0.5 text-[0.8125rem] text-[var(--txt)] hover:bg-[var(--panel-2)]">
+          {changed(s) && <button aria-label={`Update ${s.name}`} onClick={() => void ask([changed(s)!], `Replace "${s.name}" with the original? Changes you made to it in Alter are lost.`)} className="min-h-7 shrink-0 rounded-md px-2 py-0.5 text-[0.8125rem] text-[var(--txt)] hover:bg-[var(--panel-2)]">
             Update
           </button>}
           <button onClick={() => openEdit(s)} className="min-h-7 shrink-0 rounded-md px-2 py-0.5 text-[0.8125rem] text-[var(--txt-dim)] hover:bg-[var(--panel-2)] hover:text-[var(--txt)]">
