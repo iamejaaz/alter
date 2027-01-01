@@ -57,7 +57,8 @@ const assert = require("node:assert/strict");
           (window.updateHandlers ??= []).push(args.handler);
           window.statusUpdate = (phase, text, version) => window.updateHandlers.forEach(id => callbacks.get(id)?.({ payload: { phase, text, version } }));
         }
-        if (cmd === "update_status" && window.updateBusy !== undefined) return { phase: "idle", text: "", version: "0.2.10", busy: window.updateBusy };
+        if (cmd === "update_status" && window.updateBusy !== undefined) return { phase: "idle", text: "", version: "0.2.10", busy: window.updateBusy, phone: window.onlyPhone };
+        if (cmd === "force_update" && window.failForce) throw Error("Chats are still saving. Try again in a moment.");
         if (cmd === "force_update") return;
         if (cmd === "update_now") {
           window.statusUpdate("downloading", "Downloading the update.", window.updateBusy === undefined ? "" : "0.2.10");
@@ -110,6 +111,16 @@ const assert = require("node:assert/strict");
     assert.equal(await ran("force_update"), 0);
     await page.evaluate(() => window.statusUpdate("ready", "Waiting for work.", "0.2.10"));
     await page.waitForFunction(() => window.__HARNESS_LOG__.includes("force_update"));
+    await page.evaluate(() => { window.failForce = true; });
+    await rail.click();
+    await page.getByRole("option", { name: "Update now" }).click();
+    await button("Stop and update").click();
+    await page.locator('.rail-update[aria-label="Update did not start"]').waitFor();
+    await page.evaluate(() => { window.failForce = false; window.onlyPhone = true; window.statusUpdate("idle", "", "0.2.10"); });
+    await page.waitForTimeout(3200);
+    await rail.click();
+    assert.deepEqual(await choices(), ["Update now", "Update when your phone disconnects", "Update settings"]);
+    await page.keyboard.press("Escape");
     await open("signed");
     assert.equal(await toggle.getAttribute("aria-checked"), "true");
     await toggle.click();

@@ -5,16 +5,19 @@ import { confirmStop, forceUpdate } from "../lib/forceUpdate";
 import { checkRelease } from "../lib/release";
 import ActionMenu from "./ActionMenu";
 
-type Status = { phase?: string; text: string; version?: string; busy?: boolean };
+type Status = { phase?: string; text: string; version?: string; busy?: boolean; phone?: boolean };
 
 const labels: Record<string, string> = { checking: "Checking…", building: "Building…", downloading: "Downloading…", installing: "Installing…", ready: "Updates when work finishes", error: "Update failed", retry: "Update failed" };
 
 export default function UpdateButton({ onSettings }: { onSettings: () => void }) {
   const [status, setStatus] = useState<Status>({ text: "" });
   const [busy, setBusy] = useState(false);
+  const [phone, setPhone] = useState(false);
+  const [failed, setFailed] = useState("");
   const [release, setRelease] = useState("");
   const now = useRef(false);
   const phase = status.phase ?? "";
+  const stopFailed = (error: unknown) => setFailed(String(error).replace(/^Error: /, ""));
   const shown = !!status.version;
   useEffect(() => {
     let gone = false;
@@ -46,7 +49,7 @@ export default function UpdateButton({ onSettings }: { onSettings: () => void })
   }, []);
   useEffect(() => {
     if (!shown) return;
-    const read = () => void invoke<Status>("update_status").then(current => setBusy(!!current.busy)).catch(() => {});
+    const read = () => void invoke<Status>("update_status").then(current => { setBusy(!!current.busy); setPhone(!!current.phone); }).catch(() => {});
     read();
     const timer = window.setInterval(read, 3000);
     return () => clearInterval(timer);
@@ -55,11 +58,11 @@ export default function UpdateButton({ onSettings }: { onSettings: () => void })
     if (["idle", "error", "retry"].includes(phase)) now.current = false;
     if (phase !== "ready" || !now.current) return;
     now.current = false;
-    void forceUpdate().catch(() => {});
+    void forceUpdate().catch(stopFailed);
   }, [phase]);
   if (!status.version && !release) return null;
   const working = ["checking", "building", "downloading", "installing"].includes(phase);
-  const label = labels[phase] ?? "Update available";
+  const label = failed ? "Update did not start" : phase === "ready" && phone ? "Updates when your phone disconnects" : labels[phase] ?? "Update available";
   const version = status.version || release;
   const inner = <>
     <svg viewBox="0 0 24 24" className={working ? "animate-pulse" : undefined}><path d="M12 4v11m-5-5 5 5 5-5M5 20h14" /></svg>
@@ -70,10 +73,11 @@ export default function UpdateButton({ onSettings }: { onSettings: () => void })
   const waiting = phase === "ready";
   const pick = async (value: string) => {
     if (value === "settings") return onSettings();
+    setFailed("");
     const current = await invoke<Status>("update_status").catch(() => status);
     if (value === "now" && current.busy) {
-      if (!await confirmStop()) return;
-      if (waiting) return forceUpdate().catch(() => {});
+      if (!current.phone && !await confirmStop()) return;
+      if (waiting) return forceUpdate().catch(stopFailed);
       now.current = true;
     }
     await invoke("update_now");
@@ -81,8 +85,8 @@ export default function UpdateButton({ onSettings }: { onSettings: () => void })
   return (
     <ActionMenu label={label} className="rail-action rail-update" onPick={value => void pick(value)}
       options={[
-        { value: "now", label: busy ? "Update now" : "Update and restart", description: busy ? "Stops the work that is running" : `Alter ${version}. Your chats stay` },
-        ...(busy || waiting ? [{ value: "later", label: waiting ? "Waiting for work to finish" : "Update when work finishes", description: waiting ? "Alter then restarts by itself" : "Alter restarts by itself", disabled: waiting }] : []),
+        { value: "now", label: busy ? "Update now" : "Update and restart", description: failed || (phone ? "Disconnects your phone" : busy ? "Stops the work that is running" : `Alter ${version}. Your chats stay`) },
+        ...(busy || waiting ? [{ value: "later", label: phone ? waiting ? "Waiting for your phone to disconnect" : "Update when your phone disconnects" : waiting ? "Waiting for work to finish" : "Update when work finishes", description: waiting ? "Alter then restarts by itself" : "Alter restarts by itself", disabled: waiting }] : []),
         { value: "settings", label: "Update settings" },
       ]}>
       {inner}
