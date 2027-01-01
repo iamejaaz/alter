@@ -31,7 +31,7 @@ const account = (c: Connection) => JSON.stringify([c.baseUrl, profileOf(c), !!c.
 
 export function envProblem(form: EnvForm, c: Connection, all: Connection[] = []) {
   const values = envMap(form.env);
-  const reserved = Object.keys(values).find((name) => /^(PATH|HOME|USERPROFILE|CLAUDE_CONFIG_DIR|CODEX_HOME|(GIT|DYLD|LD)_.*)$/i.test(name));
+  const reserved = Object.keys(values).find((name) => /^(PATH|HOME|USERPROFILE|CLAUDE_CONFIG_DIR|CLAUDE_CODE_REMOTE_MEMORY_DIR|CODEX_HOME|(GIT|DYLD|LD)_.*)$/i.test(name));
   if (reserved) return `Alter sets ${reserved} itself. Remove that line.`;
   if (!isCodexUrl(c.baseUrl) && values.ANTHROPIC_BASE_URL && !c.apiKey && !hasOwnKey(form.env))
     return "Add ANTHROPIC_AUTH_TOKEN for this address too. Without it your Claude sign in would be sent there.";

@@ -458,14 +458,15 @@ fn share_setup(user: &std::path::Path, profile: &std::path::Path) {
     for entry in std::fs::read_dir(user.join("skills")).into_iter().flatten().flatten() {
         link(&entry.path(), &skills.join(entry.file_name()));
     }
-    share_memory(&user.join("projects"), &profile.join("projects"));
+    share_memory(&user.join("projects"), &profile.join("projects"), "memory");
+    share_memory(&user.join("agent-memory"), &profile.join("agent-memory"), "");
 }
 
-fn share_memory(user: &std::path::Path, profile: &std::path::Path) {
+fn share_memory(user: &std::path::Path, profile: &std::path::Path, folder: &str) {
     static ONE: std::sync::Mutex<()> = std::sync::Mutex::new(());
     let _one = ONE.lock().unwrap_or_else(|e| e.into_inner());
     for entry in std::fs::read_dir(profile).into_iter().flatten().flatten() {
-        let (from, to) = (entry.path().join("memory"), user.join(entry.file_name()).join("memory"));
+        let (from, to) = (entry.path().join(folder), user.join(entry.file_name()).join(folder));
         if !std::fs::read_dir(&from).is_ok_and(|mut notes| notes.next().is_some()) || std::fs::create_dir_all(&to).is_err() {
             continue;
         }
@@ -477,23 +478,41 @@ fn share_memory(user: &std::path::Path, profile: &std::path::Path) {
     }
 }
 
+fn notes_in(dir: &std::path::Path, above: &str, found: &mut Vec<(String, String)>) -> std::io::Result<()> {
+    for entry in std::fs::read_dir(dir)? {
+        let entry = entry?;
+        let name = entry.file_name().to_string_lossy().into_owned();
+        if name.starts_with('.') {
+            continue;
+        }
+        if entry.file_type()?.is_dir() {
+            notes_in(&entry.path(), &format!("{above}{name}/"), found)?;
+        } else if entry.path().is_file() {
+            found.push((above.to_string(), name));
+        }
+    }
+    Ok(())
+}
+
 fn move_notes(from: &std::path::Path, to: &std::path::Path) -> std::io::Result<()> {
     const INDEX: &str = "MEMORY.md";
     let text = |path: std::path::PathBuf| match std::fs::read_to_string(path) {
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(String::new()),
         other => other,
     };
-    let (mut index, before) = (text(from.join(INDEX))?, text(to.join(INDEX))?);
-    let mut moved = Vec::new();
-    for entry in std::fs::read_dir(from)? {
-        let entry = entry?;
-        let name = entry.file_name().to_string_lossy().into_owned();
-        if name == INDEX || !entry.file_type()?.is_file() {
+    let mut index = text(from.join(INDEX))?;
+    text(to.join(INDEX))?;
+    let (mut notes, mut moved) = (Vec::new(), Vec::new());
+    notes_in(from, "", &mut notes)?;
+    for (above, name) in notes {
+        if above.is_empty() && name == INDEX {
             continue;
         }
-        let note = std::fs::read(entry.path())?;
+        let path = from.join(&above).join(&name);
+        let note = std::fs::read(&path)?;
+        std::fs::create_dir_all(to.join(&above))?;
         for n in 0.. {
-            let kept = if n == 0 { name.clone() } else { format!("alter-{n}-{name}") };
+            let kept = if n == 0 { format!("{above}{name}") } else { format!("{above}alter-{n}-{name}") };
             match std::fs::read(to.join(&kept)) {
                 Ok(other) if other != note => continue,
                 Ok(_) => {}
@@ -502,11 +521,12 @@ fn move_notes(from: &std::path::Path, to: &std::path::Path) -> std::io::Result<(
                 }
                 Err(e) => return Err(e),
             }
-            index = index.replace(&format!("({name})"), &format!("({kept})"));
+            index = index.replace(&format!("({above}{name})"), &format!("({kept})"));
             break;
         }
-        moved.push(entry.path());
+        moved.push(path);
     }
+    let before = text(to.join(INDEX))?;
     let mut kept = before.clone();
     for line in index.lines().filter(|line| !line.trim().is_empty()) {
         if !kept.lines().any(|known| known == line) {
@@ -520,7 +540,11 @@ fn move_notes(from: &std::path::Path, to: &std::path::Path) -> std::io::Result<(
     if kept != before {
         crate::replace_storage_file(&to.join(INDEX), kept.as_bytes()).map_err(std::io::Error::other)?;
     }
-    for path in moved.into_iter().chain([from.join(INDEX)]) {
+    match std::fs::remove_file(from.join(INDEX)) {
+        Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(e),
+        _ => {}
+    }
+    for path in moved {
         let _ = std::fs::remove_file(path);
     }
     Ok(())
@@ -543,19 +567,24 @@ fn a_profile_shares_memory_and_keeps_the_notes_it_had() {
         write(&own, "MEMORY.md", b"# Memory Index\n- [A2](a.md)\n- [B](b.md)\n");
         write(&own, "a.md", b"alter a");
         write(&own, "b.md", b"alter b");
-        share_memory(user.path(), profile.path());
+        std::fs::create_dir_all(own.join("memory/sub")).unwrap();
+        write(&own, "sub/a.md", b"deep a");
+        share_memory(user.path(), profile.path(), "memory");
         assert_eq!(read(&both, "MEMORY.md"), "# Memory Index\n- [A](a.md)\n- [A2](alter-1-a.md)\n- [B](b.md)\n");
         assert_eq!((read(&both, "a.md"), read(&both, "alter-1-a.md"), read(&both, "b.md")), ("user a".into(), "alter a".into(), "alter b".into()));
-        assert_eq!(std::fs::read_dir(own.join("memory")).unwrap().count(), 0);
-        assert_eq!(std::fs::read_dir(both.join("memory")).unwrap().count(), 4);
+        assert_eq!(read(&both, "sub/a.md"), "deep a");
+        let mut left = Vec::new();
+        notes_in(&own.join("memory"), "", &mut left).unwrap();
+        assert!(left.is_empty());
+        assert_eq!(std::fs::read_dir(both.join("memory")).unwrap().count(), 5);
         assert_eq!(read(&mine, "MEMORY.md"), "- [C](c.md)\n");
         assert!(!user.path().join("empty").exists());
     }
     write(&own, "MEMORY.md", b"caf\xe9");
     write(&own, "d.md", b"d");
-    share_memory(user.path(), profile.path());
+    share_memory(user.path(), profile.path(), "memory");
     assert!(own.join("memory/MEMORY.md").exists() && own.join("memory/d.md").exists());
-    share_memory(user.path(), user.path());
+    share_memory(user.path(), user.path(), "memory");
     assert_eq!(read(&both, "a.md"), "user a");
 }
 
