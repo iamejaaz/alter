@@ -28,6 +28,7 @@ const assert = require("node:assert/strict");
           { id: "download", name: "download", description: "", instructions: "This skill's folder: /Users/example/Downloads\\n\\nDownloaded steps" },
           { id: "plain", name: "Plain words", description: "Write simply", instructions: "Use plain words" },
         ]));
+        if (localStorage.getItem("onClaude")) Object.assign(window.__HARNESS_CHATS__[0], { connectionId: "conn-cc", model: "claude-code", mode: "auto" });
         window.bodies = [];
         window.off = [];
         window.shared = [];
@@ -40,6 +41,7 @@ const assert = require("node:assert/strict");
           if (cmd === "plugin:path|join") return args.paths.join("/");
           if (cmd === "read_file" && /skills.(ship-it|demo-video).SKILL.md$/.test(args.path)) { const name = args.path.split("/").at(-2); return "---\\nname: " + name + "\\ndescription: New words\\n---\\n" + (window.steps || "New") + " " + name + " steps\\n"; }
           if (cmd === "read_file" && args.path === "/Users/example/Downloads/SKILL.md") return "---\\nname: something-else\\n---\\nOther steps";
+          if (cmd === "claude_code") (window.turns ??= []).push(args.prompt);
           if (cmd === "stream_chat") window.bodies.push(JSON.parse(args.body));
           if (cmd === "set_skills_off") window.off.push(args.names);
           if (cmd === "bridge_set_skills") window.shared.push(args.skills.map(s => s.name));`);
@@ -113,6 +115,19 @@ const assert = require("node:assert/strict");
     await page.getByRole("button", { name: /^Skills( \d+ to update)?$/ }).click();
     await page.waitForTimeout(300);
     assert.equal(await button("Update download").count(), 0);
+    await page.evaluate(() => localStorage.setItem("onClaude", "1"));
+    await page.reload();
+    await box.waitFor();
+    for (const [command, wanted] of [["/ship-it the release", /Use the "ship-it" skill\. Load it with the Skill tool first[\s\S]*Request: the release/], ["/plain-words this", /Use plain words[\s\S]*Request: this/]]) {
+      await box.fill(command);
+      await box.press("Escape");
+      await box.press("Enter");
+      await page.waitForFunction(text => window.turns?.some(t => t.includes(text)), command.split(" ").slice(1).join(" "));
+      const prompt = await last("turns");
+      assert.match(prompt, wanted);
+      assert.ok(!prompt.includes("ship-it steps"));
+      await button("Send message").waitFor();
+    }
     assert.deepEqual(errors, []);
     console.log("Passed the daily skill check: dot, one update, all updates, edited copies and a different skill in the same place.");
   } finally {

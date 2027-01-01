@@ -2318,8 +2318,10 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
     const command = expand
       ? raw.match(/^\/([\p{L}\p{N}\p{M}_-]+)(?:\s+([\s\S]*))?$/u) : null;
     const skill = command && skills.map(s => s.off ? undefined : s)[commands.indexOf(command[1].toLowerCase().normalize())];
-    const typed = skill
-      ? `Use the "${skill.name}" skill. Follow these instructions exactly:\n\n${skill.instructions}\n\nRequest: ${command[2]?.trim() || "(no details given — ask if you need them)"}`
+    const installed = skill && isClaudeCodeUrl(agent.baseUrl) && claudeHas(skill);
+    const typed = installed
+      ? `Use the "${installed}" skill. Load it with the Skill tool first, then follow its instructions exactly.\n\nRequest: ${command![2]?.trim() || "(no details given, ask if you need them)"}`
+      : skill ? `Use the "${skill.name}" skill. Follow these instructions exactly:\n\n${skill.instructions}\n\nRequest: ${command[2]?.trim() || "(no details given — ask if you need them)"}`
       : raw;
     const onDisk = command && !skill && codexSkills(agent)
       ? ownClaudeSkills.find((s) => s.name.toLowerCase() === command[1].toLowerCase() && !builtInCommands.has(s.name.toLowerCase())) : undefined;
@@ -5088,10 +5090,14 @@ Work on pull request ${pr.repo}#${pr.number} (branch \`${pr.branch}\`, ${pr.url}
   const [installedSkills, setClaudeSkills] = useState<{ name: string; description: string; project?: boolean; file?: string }[]>([]);
   const claudeSkills = installedSkills.filter((s) => !settings.skillsOff?.includes(s.name));
   const ownClaudeSkills = claudeSkills.filter((s) => !s.project);
+  const claudeHas = (skill: Skill) => {
+    const check = skillChecks.find(x => x.skill.id === skill.id && x.known && ["same", "newer"].includes(x.kind));
+    return check && ownClaudeSkills.find(s => slugify(s.name) === slugify(check.skill.source?.name ?? ""))?.name;
+  };
   useEffect(() => {
     setOwnSkills(skillFiles.map(file => {
-      const check = skillChecks.find(x => x.skill.name === file.name);
-      return { ...file, claude: !!check?.known && ["same", "newer"].includes(check.kind) && ownClaudeSkills.some(s => slugify(s.name) === slugify(check.skill.source?.name ?? "")) };
+      const from = skills.find(s => s.name === file.name);
+      return { ...file, claude: !!from && !!claudeHas(from) };
     }));
   }, [skillFiles, skillChecks, installedSkills, settings.skillsOff]);
   useEffect(() => {
