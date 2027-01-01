@@ -32,7 +32,7 @@ Secrets that you save on the page of a plugin go to the credential store too.
 
 ## Separate sign-ins for Alter
 
-Choose **Claude Code** or **Codex**. **Terminal account** shares your command-line sign-in. To keep a separate account just for Alter, choose **Alter profile**, select **Sign in** if needed. An Alter profile keeps its own sign-in but uses your skills, plugins, commands, agents and `CLAUDE.md` from `~/.claude`. Where Windows does not allow links, Alter keeps a copy of `CLAUDE.md` in the profile up to date and leaves a copy you edited alone. You can keep both connections and switch from the model menu. Check the account shown on the connection before you send a message.
+Choose **Claude Code** or **Codex**. **Terminal account** shares your command-line sign-in. To keep a separate account just for Alter, choose **Alter profile**, select **Sign in** if needed. An Alter profile keeps its own sign-in but uses your skills, plugins, commands, agents, `CLAUDE.md` and the notes Claude Code remembers for each folder from `~/.claude`. Where Windows does not allow links, Alter keeps a copy of `CLAUDE.md` in the profile up to date and leaves a copy you edited alone. You can keep both connections and switch from the model menu. Check the account shown on the connection before you send a message.
 
 You can add as many accounts as you need. When the first Alter profile is in use, **Add connection** offers **Alter profile 2**, then 3 and so on, each with its own sign-in. Rename a connection to tell them apart, for example "Client". When you disconnect an account, its sign-in stays on this computer, and the next account you add with that number finds it again. Use **Switch account** to change it.
 
