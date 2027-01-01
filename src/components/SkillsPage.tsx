@@ -140,7 +140,10 @@ export default function SkillsPage({ active, skills, onChange, onBack, onPlugins
     const id = editing && editing !== "new" ? editing : newId();
     const skill: Skill = { ...skills.find((s) => s.id === id), id, name: name.trim(), description: description.trim(), instructions: instructions.trim() };
     const dir = skillFolder(start as Skill);
-    if (dir && !skill.source) skill.source = sourceOf(start, `${dir}${dir.includes("\\") ? "\\" : "/"}SKILL.md`);
+    if (dir && !skill.source) {
+      const same = checks.some((x) => x.skill.id === id && x.kind === "same");
+      skill.source = { ...sourceOf(start, `${dir}${dir.includes("\\") ? "\\" : "/"}SKILL.md`), ...(same ? {} : { text: "" }) };
+    }
     onChange(skills.some((s) => s.id === id) ? skills.map((s) => (s.id === id ? skill : s)) : [...skills, skill]);
     setEditing(null);
   };
