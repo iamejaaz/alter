@@ -15,7 +15,7 @@ export default function UpdateButton({ onSettings }: { onSettings: () => void })
   const [phone, setPhone] = useState(false);
   const [failed, setFailed] = useState("");
   const [release, setRelease] = useState("");
-  const now = useRef(false);
+  const now = useRef<"" | "phone" | "all">("");
   const phase = status.phase ?? "";
   const stopFailed = (error: unknown) => setFailed(String(error).replace(/^Error: /, ""));
   const shown = !!status.version;
@@ -55,10 +55,14 @@ export default function UpdateButton({ onSettings }: { onSettings: () => void })
     return () => clearInterval(timer);
   }, [shown]);
   useEffect(() => {
-    if (["idle", "error", "retry"].includes(phase)) now.current = false;
+    if (["idle", "error", "retry"].includes(phase)) now.current = "";
     if (phase !== "ready" || !now.current) return;
-    now.current = false;
-    void forceUpdate().catch(stopFailed);
+    const agreed = now.current;
+    now.current = "";
+    void (async () => {
+      const current = agreed === "phone" ? await invoke<Status>("update_status") : undefined;
+      if (!current || current.phone || !current.busy) await forceUpdate();
+    })().catch(stopFailed);
   }, [phase]);
   if (!status.version && !release) return null;
   const working = ["checking", "building", "downloading", "installing"].includes(phase);
@@ -78,7 +82,7 @@ export default function UpdateButton({ onSettings }: { onSettings: () => void })
     if (value === "now" && current.busy) {
       if (!current.phone && !await confirmStop()) return;
       if (waiting) return forceUpdate().catch(stopFailed);
-      now.current = true;
+      now.current = current.phone ? "phone" : "all";
     }
     await invoke("update_now");
   };
